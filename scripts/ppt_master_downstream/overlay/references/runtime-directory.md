@@ -20,7 +20,9 @@ python3 {baseDir}/scripts/project_manager.py init <name> --format ppt169 --dir "
 
 ## Path ownership
 
-- `{baseDir}`: immutable Skill resources and executable helpers.
+- `{baseDir}`: Skill resources and executable helpers. The installed
+  `templates/local/` personal library is the sole mutable exception; preserve
+  it when replacing the Skill. Never create it in the source repository.
 - `<absolute-project>`: all mutable source, analysis, SVG, validation, preview,
   backup, and export artifacts.
 - Runtime caches: owned by the calling Agent/runtime, never moved into the Skill

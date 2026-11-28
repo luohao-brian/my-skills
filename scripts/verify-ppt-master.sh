@@ -22,6 +22,8 @@ fi
 
 export PYTHONDONTWRITEBYTECODE=1
 "$PYTHON_BIN" scripts/verify-ppt-master-runtime.py
-"$PYTHON_BIN" -m unittest discover -s openclaw-skills/ppt-master/scripts/tests -p 'test_*.py'
+# Upstream tests assert the Windows reference font contract. Downstream target
+# tests override this setting and cover Mac and host-OS auto selection.
+PPT_MASTER_FONT_TARGET=windows "$PYTHON_BIN" -m unittest discover -s openclaw-skills/ppt-master/scripts/tests -p 'test_*.py'
 "$PYTHON_BIN" scripts/tests/test_ppt_master_sync.py
 printf 'OK: ppt-master verification passed\n'

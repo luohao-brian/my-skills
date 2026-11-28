@@ -10,7 +10,9 @@ from __future__ import annotations
 import colorsys
 import json
 import math
+import os
 import re
+import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Iterator
@@ -73,7 +75,7 @@ EA_FONTS = {
     'Source Han Sans JP', 'Source Han Serif JP',
     'WenQuanYi Micro Hei', 'WenQuanYi Zen Hei',
     'YouYuan', 'LiSu', 'HuaWenKaiTi',
-    'Heiti TC', 'Kaiti TC', 'Songti SC', 'Songti TC',
+    'Heiti SC', 'Heiti TC', 'Kaiti TC', 'Songti SC', 'Songti TC',
     # Windows 10/11 + Office default / common Simplified Chinese
     'DengXian', 'DengXian Light', 'DengXian Bold', 'Microsoft YaHei UI',
     # Office display Chinese (华文 / 方正) — usually title-only, not on every client
@@ -99,6 +101,7 @@ FONT_FALLBACK_WIN = {
     'PingFang SC': 'Microsoft YaHei',
     'PingFang TC': 'Microsoft JhengHei',
     'PingFang HK': 'Microsoft JhengHei',
+    'Heiti SC': 'SimHei',
     'Heiti TC': 'Microsoft JhengHei',
     'Kaiti TC': 'DFKai-SB',
     'Hiragino Sans': 'Microsoft YaHei',
@@ -3299,8 +3302,25 @@ def _language_is(language: str | None, prefix: str) -> bool:
     return tag == prefix or tag.startswith(prefix + '-')
 
 
-def _ea_default(language: str | None, serif: bool) -> str:
-    """Return the Windows EA fallback face for one deck language."""
+def _font_target() -> str:
+    """Select the export target; the host OS is only the default."""
+    value = os.environ.get('PPT_MASTER_FONT_TARGET', 'auto').strip().lower()
+    if value == 'auto':
+        return 'mac' if sys.platform == 'darwin' else 'windows'
+    if value not in {'mac', 'windows'}:
+        raise ValueError('PPT_MASTER_FONT_TARGET must be mac, windows, or auto')
+    return value
+
+
+def _ea_default(language: str | None, serif: bool, target: str) -> str:
+    """Return an East Asian default for the selected delivery target."""
+    if target == 'mac':
+        if _language_is(language, 'ja'):
+            return 'Hiragino Mincho ProN' if serif else 'Hiragino Sans'
+        if any(_language_is(language, prefix) for prefix in ('zh-hant', 'zh-tw', 'zh-hk', 'zh-mo')):
+            return 'Songti TC' if serif else 'PingFang TC'
+        if not _language_is(language, 'ko'):
+            return 'Songti SC' if serif else 'PingFang SC'
     for prefixes, faces in _EA_DEFAULTS_BY_LANGUAGE:
         if any(_language_is(language, prefix) for prefix in prefixes):
             return faces[1] if serif else faces[0]
@@ -3313,8 +3333,8 @@ def parse_font_family(
 ) -> dict[str, str]:
     """Parse CSS font-family into latin/ea typeface names.
 
-    Prioritizes Windows-available fonts since PPTX is primarily opened on
-    Windows. macOS/Linux-only fonts are mapped via FONT_FALLBACK_WIN. The
+    Resolve named faces for the selected delivery target. Common platform
+    Chinese faces map to the target equivalent; other named faces remain. The
     first named Latin face fills ``latin`` and the first named CJK face fills
     ``ea``; a CJK face also serves ``latin`` when no named Latin face exists,
     and a generic family fills ``latin`` only when it precedes every named face.
@@ -3323,8 +3343,10 @@ def parse_font_family(
     Chinese face.
     """
     is_japanese = _language_is(language, 'ja')
+    target = _font_target()
     if not font_family_str:
-        return {'latin': 'Segoe UI', 'ea': _ea_default(language, False)}
+        return {'latin': 'Arial' if target == 'mac' else 'Segoe UI',
+                'ea': _ea_default(language, False, target)}
 
     fonts = [f.strip().strip("'\"") for f in font_family_str.split(',')]
     latin_font = None
@@ -3339,26 +3361,37 @@ def parse_font_family(
             # every named face: a trailing ``sans-serif`` after a named CJK
             # face must not pull that run's Latin glyphs onto another face.
             if latin_font is None and ea_font is None:
-                latin_font = GENERIC_FONT_MAP[font]
+                latin_font = (
+                    {'sans-serif': 'Arial', 'monospace': 'Menlo'}.get(font, GENERIC_FONT_MAP[font])
+                    if target == 'mac' else GENERIC_FONT_MAP[font]
+                )
             continue
 
-        win_font = (
-            _JA_FONT_FALLBACK_WIN.get(font) if is_japanese else None
-        ) or FONT_FALLBACK_WIN.get(font, font)
-        if font in EA_FONTS or win_font in EA_FONTS:
-            ea_font = ea_font or win_font
+        resolved_font = (
+            {
+                '微软雅黑': 'PingFang SC',
+                'Microsoft YaHei': 'PingFang SC',
+                'SimHei': 'Heiti SC',
+                'SimSun': 'Songti SC',
+            }.get(font, font)
+            if target == 'mac' else
+            (_JA_FONT_FALLBACK_WIN.get(font) if is_japanese else None)
+            or FONT_FALLBACK_WIN.get(font, font)
+        )
+        if font in EA_FONTS or resolved_font in EA_FONTS:
+            ea_font = ea_font or resolved_font
         else:
-            latin_font = latin_font or win_font
+            latin_font = latin_font or resolved_font
 
     # PPT renders CJK text via latin typeface when ea doesn't match
     if not latin_font and ea_font:
         latin_font = ea_font
 
-    final_latin = latin_font or 'Segoe UI'
+    final_latin = latin_font or ('Arial' if target == 'mac' else 'Segoe UI')
 
     # EA must always be a CJK-capable font
     if not ea_font:
-        ea_font = _ea_default(language, final_latin in _SERIF_LATIN)
+        ea_font = _ea_default(language, final_latin in _SERIF_LATIN, target)
 
     return {'latin': final_latin, 'ea': ea_font}
 

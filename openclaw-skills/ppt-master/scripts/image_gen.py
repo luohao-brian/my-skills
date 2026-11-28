@@ -2,7 +2,7 @@
 """
 Unified Image Generation Tool
 
-Dispatches to the appropriate backend based on explicit provider configuration.
+Dispatches to the selected backend; this distribution defaults to Volcengine Agent Plan.
 
 Backend selection (`IMAGE_BACKEND` in `.env` or the current process environment):
   IMAGE_BACKEND=gemini      -> Gemini backend (google-genai SDK)
@@ -30,7 +30,7 @@ Configuration source (process env wins, `.env` is the fallback layer):
      - `~/.ppt-master/.env` (user-level config)
 
 Supported keys:
-  IMAGE_BACKEND    (required) backend name
+  IMAGE_BACKEND    (optional; defaults to volcengine) backend name
 
   Provider-specific keys are used for credentials and overrides, for example:
     GEMINI_API_KEY / GEMINI_MODEL / GEMINI_BASE_URL
@@ -108,7 +108,7 @@ BACKEND_REGISTRY = {
         "module": "backend_openai",
         "tier": "core",
         "label": "OpenAI / OpenAI-compatible",
-        "default_model": "gpt-image-2.5-sunburst",
+        "default_model": "gpt-image-2.6-sunburst",
         "default_image_size": "1K",
         "key_hint": "OPENAI_API_KEY",
         "aliases": ["openai-compatible", "openai_compatible"],
@@ -330,21 +330,15 @@ def _print_backend_resolution() -> None:
         print(f"Configuration error: {exc}")
         return
 
-    backend_name = os.environ.get("IMAGE_BACKEND", "").strip().lower()
-    if not backend_name:
-        if backend_from_process:
-            source = "process environment (empty)"
-        elif env_path is not None:
-            source = f"none (checked {env_path})"
-        else:
-            source = "none (no .env found)"
-        print("Resolved backend: not configured (Path A unavailable)")
-        print(f"Configuration source: {source}")
-        return
+    backend_name = os.environ.get("IMAGE_BACKEND", "").strip().lower() or "volcengine"
 
     canonical = BACKEND_ALIASES.get(backend_name)
     resolved = canonical or f"invalid ({backend_name})"
-    source = "process environment" if backend_from_process else str(env_path or ENV_PATH)
+    source = (
+        "process environment" if backend_from_process else
+        str(env_path) if env_path is not None and "IMAGE_BACKEND" in os.environ else
+        "downstream default"
+    )
     print(f"Resolved backend: {resolved}")
     print(f"Configuration source: {source}")
 
@@ -1514,7 +1508,7 @@ def main() -> None:
         if not getattr(backend, "SUPPORTS_GIF", False):
             print(
                 f"Error: backend '{backend_name}' does not support GIF output "
-                "(--gif-frames). Use --backend openai with --model gpt-image-2.6-sunburst."
+                "(--gif-frames). Use --backend openai (gpt-image-2.6-*)."
             )
             sys.exit(1)
         gen_kwargs["gif_frames"] = args.gif_frames

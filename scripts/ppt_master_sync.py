@@ -125,7 +125,7 @@ def _write_openclaw_skill(skill_path: Path) -> None:
         "PPT Master is a routed presentation workflow. This entry owns global execution discipline and route selection only; each selected route owns its procedure.\n",
         "PPT Master is a routed presentation workflow. This entry owns global execution discipline and route selection only; each selected route owns its procedure.\n\n"
         "## Downstream Runtime Boundary\n\n"
-        "This OpenClaw/Hermes distribution follows upstream authoring, font selection, validation, and export. Read [`references/runtime.md`](references/runtime.md) for project directories, dependency/capability discovery, and Ark media execution.\n",
+        "This OpenClaw/Hermes distribution follows upstream authoring, validation, and export, with target-aware font selection. Read [`references/runtime.md`](references/runtime.md) for project directories, font target, dependency/capability discovery, and Ark media execution.\n",
         1,
     )
     load_pattern = re.compile(
@@ -302,37 +302,69 @@ def _apply_patches(stage: Path, manifest: dict[str, object]) -> None:
 
 
 def _apply_agent_plan_media_docs(stage: Path) -> None:
-    backend = stage / "scripts" / "image_backends" / "backend_volcengine.py"
-    text = backend.read_text(encoding="utf-8")
-    text = text.replace(
-        "  LAS_API_KEY / VOLCENGINE_API_KEY / ARK_API_KEY   (required)",
-        "  ARK_AGENT_PLAN_API_KEY                           (required)\n"
-        "  VOLCENGINE_API_KEY / ARK_API_KEY / LAS_API_KEY   (legacy overrides)",
-        1,
+    def replace_once(path: Path, old: str, new: str) -> None:
+        text = path.read_text(encoding="utf-8")
+        if text.count(old) != 1:
+            raise SyncError(f"Agent Plan documentation anchor changed: {path.relative_to(stage)}")
+        path.write_text(text.replace(old, new, 1), encoding="utf-8")
+
+    replace_once(
+        stage / "scripts" / "image_gen.py",
+        "Dispatches to the appropriate backend based on explicit provider configuration.",
+        "Dispatches to the selected backend; this distribution defaults to Volcengine Agent Plan.",
     )
-    text = text.replace(
-        "  VOLCENGINE_MODEL                   (optional; Seedream 4.5 only)",
-        "  VOLCENGINE_MODEL                   (optional; Seedream 5.0 Pro by default)",
-        1,
+    replace_once(
+        stage / "scripts" / "image_gen.py",
+        "  IMAGE_BACKEND    (required) backend name",
+        "  IMAGE_BACKEND    (optional; defaults to volcengine) backend name",
     )
-    backend.write_text(text, encoding="utf-8")
+    replace_once(
+        stage / "scripts" / "docs" / "image.md",
+        "The active backend must always be selected explicitly via `IMAGE_BACKEND`.",
+        "This distribution uses `volcengine` by default; set `IMAGE_BACKEND` to select another backend.",
+    )
+    replace_once(
+        stage / "scripts" / "docs" / "image.md",
+        "`IMAGE_BACKEND` (required; `--list-backends` shows the set and support tiers)",
+        "`IMAGE_BACKEND` (optional here; defaults to `volcengine`; `--list-backends` shows the set and support tiers)",
+    )
+    replace_once(
+        stage / "scripts" / "docs" / "image.md",
+        "Volcengine serves Seedream through two gateways whose keys are not interchangeable:\n\n"
+        "| Gateway | Key | `VOLCENGINE_BASE_URL` | Default model |\n"
+        "|---|---|---|---|\n"
+        "| Ark (default) | `ARK_API_KEY` | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-seedream-5-0-pro-260628` |\n"
+        "| LAS | `LAS_API_KEY` | `https://operator.las.cn-beijing.volces.com/api/v1` | `doubao-seedream-4-5-251128` |\n\n"
+        "Without `VOLCENGINE_BASE_URL`, the backend uses LAS only when `LAS_API_KEY` is the sole key set, and Ark otherwise; it sends the key that matches the chosen gateway first, with `VOLCENGINE_API_KEY` as the shared fallback.",
+        "This distribution serves Seedream through three gateways whose keys are not interchangeable:\n\n"
+        "| Gateway | Key | `VOLCENGINE_BASE_URL` | Default model |\n"
+        "|---|---|---|---|\n"
+        "| Agent Plan (default) | `ARK_AGENT_PLAN_API_KEY` | `https://ark.cn-beijing.volces.com/api/plan/v3` | `doubao-seedream-5.0-pro` |\n"
+        "| Ark | `ARK_API_KEY` | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-seedream-5-0-pro-260628` |\n"
+        "| LAS | `LAS_API_KEY` | `https://operator.las.cn-beijing.volces.com/api/v1` | `doubao-seedream-4-5-251128` |\n\n"
+        "Without `VOLCENGINE_BASE_URL`, the backend uses Agent Plan when `ARK_AGENT_PLAN_API_KEY` is set, LAS only when `LAS_API_KEY` is the sole remaining key, and Ark otherwise. It sends the key for the chosen gateway; `VOLCENGINE_API_KEY` is a shared fallback for Ark and LAS only.",
+    )
     env_example = stage / ".env.example"
     if env_example.is_file():
         text = env_example.read_text(encoding="utf-8")
-        old = (
-            "# LAS_API_KEY=your-las-key\n"
-            "# VOLCENGINE_MODEL=doubao-seedream-4-5-251128\n"
-            "# VOLCENGINE_BASE_URL=https://operator.las.cn-beijing.volces.com/api/v1\n"
-            "# Optional Ark base URL / 可选 Ark 基址\n"
-            "# VOLCENGINE_BASE_URL=https://ark.cn-beijing.volces.com/api/v3"
+        old_heading = "# Active backend (required) / 当前启用后端（必需）"
+        if text.count(old_heading) != 1:
+            raise SyncError("Volcengine .env.example backend heading changed")
+        text = text.replace(
+            old_heading,
+            "# Active backend (optional; defaults to Volcengine) / 当前后端（可选，默认火山引擎）",
+            1,
         )
-        new = (
+        marker = "# IMAGE_BACKEND=volcengine\n"
+        if text.count(marker) != 1:
+            raise SyncError("Volcengine .env.example anchor changed")
+        plan_example = (
+            "# This distribution defaults to Agent Plan with one key / 本分发默认使用 Agent Plan 单 Key\n"
             "# ARK_AGENT_PLAN_API_KEY=your-agent-plan-key\n"
             "# VOLCENGINE_MODEL=doubao-seedream-5.0-pro\n"
-            "# VOLCENGINE_BASE_URL=https://ark.cn-beijing.volces.com/api/plan/v3/images/generations"
+            "# VOLCENGINE_BASE_URL=https://ark.cn-beijing.volces.com/api/plan/v3\n"
         )
-        if old in text:
-            env_example.write_text(text.replace(old, new, 1), encoding="utf-8")
+        env_example.write_text(text.replace(marker, plan_example + marker, 1), encoding="utf-8")
 
 
 def _write_provenance(stage: Path, manifest: dict[str, object], commit: str) -> None:

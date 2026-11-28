@@ -1,0 +1,155 @@
+diff --git a/scripts/svg_to_pptx/drawingml/utils.py b/scripts/svg_to_pptx/drawingml/utils.py
+--- a/scripts/svg_to_pptx/drawingml/utils.py
++++ b/scripts/svg_to_pptx/drawingml/utils.py
+@@ -10,7 +10,9 @@
+ import colorsys
+ import json
+ import math
++import os
+ import re
++import sys
+ import unicodedata
+ from collections import Counter
+ from collections.abc import Iterator
+@@ -73,7 +75,7 @@
+     'Source Han Sans JP', 'Source Han Serif JP',
+     'WenQuanYi Micro Hei', 'WenQuanYi Zen Hei',
+     'YouYuan', 'LiSu', 'HuaWenKaiTi',
+-    'Heiti TC', 'Kaiti TC', 'Songti SC', 'Songti TC',
++    'Heiti SC', 'Heiti TC', 'Kaiti TC', 'Songti SC', 'Songti TC',
+     # Windows 10/11 + Office default / common Simplified Chinese
+     'DengXian', 'DengXian Light', 'DengXian Bold', 'Microsoft YaHei UI',
+     # Office display Chinese (华文 / 方正) — usually title-only, not on every client
+@@ -99,6 +101,7 @@
+     'PingFang SC': 'Microsoft YaHei',
+     'PingFang TC': 'Microsoft JhengHei',
+     'PingFang HK': 'Microsoft JhengHei',
++    'Heiti SC': 'SimHei',
+     'Heiti TC': 'Microsoft JhengHei',
+     'Kaiti TC': 'DFKai-SB',
+     'Hiragino Sans': 'Microsoft YaHei',
+@@ -3299,8 +3302,25 @@
+     return tag == prefix or tag.startswith(prefix + '-')
+ 
+ 
+-def _ea_default(language: str | None, serif: bool) -> str:
+-    """Return the Windows EA fallback face for one deck language."""
++def _font_target() -> str:
++    """Select the export target; the host OS is only the default."""
++    value = os.environ.get('PPT_MASTER_FONT_TARGET', 'auto').strip().lower()
++    if value == 'auto':
++        return 'mac' if sys.platform == 'darwin' else 'windows'
++    if value not in {'mac', 'windows'}:
++        raise ValueError('PPT_MASTER_FONT_TARGET must be mac, windows, or auto')
++    return value
++
++
++def _ea_default(language: str | None, serif: bool, target: str) -> str:
++    """Return an East Asian default for the selected delivery target."""
++    if target == 'mac':
++        if _language_is(language, 'ja'):
++            return 'Hiragino Mincho ProN' if serif else 'Hiragino Sans'
++        if any(_language_is(language, prefix) for prefix in ('zh-hant', 'zh-tw', 'zh-hk', 'zh-mo')):
++            return 'Songti TC' if serif else 'PingFang TC'
++        if not _language_is(language, 'ko'):
++            return 'Songti SC' if serif else 'PingFang SC'
+     for prefixes, faces in _EA_DEFAULTS_BY_LANGUAGE:
+         if any(_language_is(language, prefix) for prefix in prefixes):
+             return faces[1] if serif else faces[0]
+@@ -3313,8 +3333,8 @@
+ ) -> dict[str, str]:
+     """Parse CSS font-family into latin/ea typeface names.
+ 
+-    Prioritizes Windows-available fonts since PPTX is primarily opened on
+-    Windows. macOS/Linux-only fonts are mapped via FONT_FALLBACK_WIN. The
++    Resolve named faces for the selected delivery target. Common platform
++    Chinese faces map to the target equivalent; other named faces remain. The
+     first named Latin face fills ``latin`` and the first named CJK face fills
+     ``ea``; a CJK face also serves ``latin`` when no named Latin face exists,
+     and a generic family fills ``latin`` only when it precedes every named face.
+@@ -3323,8 +3343,10 @@
+     Chinese face.
+     """
+     is_japanese = _language_is(language, 'ja')
++    target = _font_target()
+     if not font_family_str:
+-        return {'latin': 'Segoe UI', 'ea': _ea_default(language, False)}
++        return {'latin': 'Arial' if target == 'mac' else 'Segoe UI',
++                'ea': _ea_default(language, False, target)}
+ 
+     fonts = [f.strip().strip("'\"") for f in font_family_str.split(',')]
+     latin_font = None
+@@ -3339,26 +3361,37 @@
+             # every named face: a trailing ``sans-serif`` after a named CJK
+             # face must not pull that run's Latin glyphs onto another face.
+             if latin_font is None and ea_font is None:
+-                latin_font = GENERIC_FONT_MAP[font]
++                latin_font = (
++                    {'sans-serif': 'Arial', 'monospace': 'Menlo'}.get(font, GENERIC_FONT_MAP[font])
++                    if target == 'mac' else GENERIC_FONT_MAP[font]
++                )
+             continue
+ 
+-        win_font = (
+-            _JA_FONT_FALLBACK_WIN.get(font) if is_japanese else None
+-        ) or FONT_FALLBACK_WIN.get(font, font)
+-        if font in EA_FONTS or win_font in EA_FONTS:
+-            ea_font = ea_font or win_font
++        resolved_font = (
++            {
++                '微软雅黑': 'PingFang SC',
++                'Microsoft YaHei': 'PingFang SC',
++                'SimHei': 'Heiti SC',
++                'SimSun': 'Songti SC',
++            }.get(font, font)
++            if target == 'mac' else
++            (_JA_FONT_FALLBACK_WIN.get(font) if is_japanese else None)
++            or FONT_FALLBACK_WIN.get(font, font)
++        )
++        if font in EA_FONTS or resolved_font in EA_FONTS:
++            ea_font = ea_font or resolved_font
+         else:
+-            latin_font = latin_font or win_font
++            latin_font = latin_font or resolved_font
+ 
+     # PPT renders CJK text via latin typeface when ea doesn't match
+     if not latin_font and ea_font:
+         latin_font = ea_font
+ 
+-    final_latin = latin_font or 'Segoe UI'
++    final_latin = latin_font or ('Arial' if target == 'mac' else 'Segoe UI')
+ 
+     # EA must always be a CJK-capable font
+     if not ea_font:
+-        ea_font = _ea_default(language, final_latin in _SERIF_LATIN)
++        ea_font = _ea_default(language, final_latin in _SERIF_LATIN, target)
+ 
+     return {'latin': final_latin, 'ea': ea_font}
+ 
+diff --git a/references/plan-core.md b/references/plan-core.md
+--- a/references/plan-core.md
++++ b/references/plan-core.md
+@@ -161,9 +161,9 @@
+ 
+ ### 6.2 Typography
+ 
+-**Family selection**: user/template typography is authoritative. Delivery target: an explicit user/template target first, otherwise Windows Microsoft PowerPoint (owner: [`shared-standards-core.md`](./shared-standards-core.md) §4.1) — the authoring host's installed fonts never select a face; name concrete faces installed or approved on that target; at most four families; a brand/web face leads only after user-confirmed installation, otherwise export a safe face and keep it as a Design Spec reference (fonts are not embedded; CSS tails are preview aids, not PowerPoint fallbacks). Avoid near-equivalent splits (YaHei↔PingFang, SimSun↔Songti, Arial↔Helvetica↔Segoe UI, Times↔Times New Roman). Fonts in one deck form contrast (different family, weight, or proportion) or concord (one family throughout); across the direction set include both a concord and a contrast pairing unless the user or template fixes the stack, and never default to title = body without a reason.
++**Family selection**: user/template typography is authoritative. Delivery target: set `PPT_MASTER_FONT_TARGET=mac|windows` for an explicit user/template target; otherwise the export host selects Mac on macOS and Windows on Windows/Linux (owner: [`shared-standards-core.md`](./shared-standards-core.md) §4.1). The host OS chooses only the unspecified default; name concrete faces installed or approved on that target; at most four families; a brand/web face leads only after user-confirmed installation, otherwise export a safe face and keep it as a Design Spec reference (fonts are not embedded; CSS tails are preview aids, not PowerPoint fallbacks). Avoid near-equivalent splits (YaHei↔PingFang, SimSun↔Songti, Arial↔Helvetica↔Segoe UI, Times↔Times New Roman). Fonts in one deck form contrast (different family, weight, or proportion) or concord (one family throughout); across the direction set include both a concord and a contrast pairing unless the user or template fixes the stack, and never default to title = body without a reason.
+ 
+-**Reference — PPT-safe faces (recall, not a whitelist; one concrete named face per script — a stack carries at most one Latin face and one CJK face and never a fallback list of alternatives, because export takes the first named face of each script)**: CJK sans `Microsoft YaHei` / `SimHei`, CJK serif `SimSun` / `FangSong` / `KaiTi` (their macOS counterparts `PingFang SC` / `Heiti SC` / `Songti SC` are preview aliases, never the named face; a CJK deck that also sets Latin lines pairs both in one stack — `SimSun, Cambria` — so the theme's latin and ea slots differ), Traditional Chinese sans `Microsoft JhengHei`, serif `PMingLiU` / `DFKai-SB`, Japanese sans `Yu Gothic` / `Meiryo`, serif `Yu Mincho`, Korean sans `Malgun Gothic`, serif `Batang` (text on another locale's CJK face takes that locale's glyph forms), Arabic `Segoe UI` / `Tahoma` / `Times New Roman` (one face carries both the Latin and Arabic text), Hebrew `Segoe UI` / `Arial` / `David` (one face carries both the Latin and Hebrew text), Cyrillic and Greek ride the same Latin faces (`Arial` / `Times New Roman` / `Segoe UI` / `Calibri` / `Georgia`), Devanagari and other Indic scripts `Nirmala UI` / `Mangal`, Thai `Leelawadee UI` / `Tahoma`, Latin sans `Arial` / `Calibri` / `Segoe UI` / `Verdana` / `Trebuchet MS`, Latin serif `Times New Roman` / `Georgia` / `Cambria` / `Palatino` / `Garamond` (`Georgia` sets old-style figures whose digits sit at different heights — a hero-number or data role needs lining figures: `Times New Roman`, `Cambria`, or any listed sans or mono), mono `Consolas` / `Courier New`, math `Cambria Math` (formula preview runs only), display `Impact` / `Arial Black`. Let the locked style's character pick the axis and lead the title — `Microsoft YaHei` / `Arial` are the neutral members, never the automatic lead; a neutral sans title where the style asks for character is the failure to avoid. Non-pre-installed directions — retro/pixel Press Start 2P / VT323, rounded Nunito / Quicksand / OPPO Sans (safe substitute `Trebuchet MS` / `Verdana`), modern web Inter / HarmonyOS Sans / Source Han, calligraphic 隶书 / 华文行楷 / 华文新魏 (safe substitute `KaiTi` / `FangSong`, titles only), brand faces — need target installation or stay Design Spec references.
++**Reference — PPT-safe faces (recall, not a whitelist; one concrete named face per script — a stack carries at most one Latin face and one CJK face and never a fallback list of alternatives, because export takes the first named face of each script)**: Windows CJK sans `Microsoft YaHei` / `SimHei`, serif `SimSun` / `FangSong` / `KaiTi`; Mac CJK sans `PingFang SC` / `Heiti SC`, serif `Songti SC` (these Mac names remain named export faces on a Mac target and map to Windows faces on a Windows target; a CJK deck that also sets Latin lines pairs both in one stack — `SimSun, Cambria` — so the theme's latin and ea slots differ), Traditional Chinese sans `Microsoft JhengHei`, serif `PMingLiU` / `DFKai-SB`, Japanese sans `Yu Gothic` / `Meiryo`, serif `Yu Mincho`, Korean sans `Malgun Gothic`, serif `Batang` (text on another locale's CJK face takes that locale's glyph forms), Arabic `Segoe UI` / `Tahoma` / `Times New Roman` (one face carries both the Latin and Arabic text), Hebrew `Segoe UI` / `Arial` / `David` (one face carries both the Latin and Hebrew text), Cyrillic and Greek ride the same Latin faces (`Arial` / `Times New Roman` / `Segoe UI` / `Calibri` / `Georgia`), Devanagari and other Indic scripts `Nirmala UI` / `Mangal`, Thai `Leelawadee UI` / `Tahoma`, Latin sans `Arial` / `Calibri` / `Segoe UI` / `Verdana` / `Trebuchet MS`, Latin serif `Times New Roman` / `Georgia` / `Cambria` / `Palatino` / `Garamond` (`Georgia` sets old-style figures whose digits sit at different heights — a hero-number or data role needs lining figures: `Times New Roman`, `Cambria`, or any listed sans or mono), mono `Consolas` / `Courier New`, math `Cambria Math` (formula preview runs only), display `Impact` / `Arial Black`. Let the locked style's character pick the axis and lead the title — `Microsoft YaHei` / `Arial` are the neutral members, never the automatic lead; a neutral sans title where the style asks for character is the failure to avoid. Non-pre-installed directions — retro/pixel Press Start 2P / VT323, rounded Nunito / Quicksand / OPPO Sans (safe substitute `Trebuchet MS` / `Verdana`), modern web Inter / HarmonyOS Sans / Source Han, calligraphic 隶书 / 华文行楷 / 华文新魏 (safe substitute `KaiTi` / `FangSong`, titles only), brand faces — need target installation or stay Design Spec references.
+ 
+ **Role extension after confirmation**: while composing the roster, add a lowercase snake_case role with an exact stack only for a recurring role that materially needs a different family (`annotation`, `footer`, `footnote`, `data`, `emphasis`, `quote`, `code`), coherent with the confirmed heading/body system and locked style; one-off garnish stays omitted and Default names any added role in one compact `Role rationale` line in §IV. A `display` role falls back to `body_family` unless `display_family` is declared — declare it when hero numerals should share the title family.
+ 
+diff --git a/references/shared-standards-core.md b/references/shared-standards-core.md
+--- a/references/shared-standards-core.md
++++ b/references/shared-standards-core.md
+@@ -165,7 +165,7 @@
+ Semantic markers are minimal compiler hints. Flat pages declare one root `data-pptx-page-role` and omit Master/Layout/layer/placeholder markers. Structured pages carry their final root identity, layer atoms, slots, and native-object metadata from authoring start and omit `data-pptx-page-role`. Use `data-pptx-role` with a stable `id` only when no specialized marker expresses page-frame behavior. Keep ordinary visible content in SVG attributes/text; [`semantic-svg.md`](semantic-svg.md) owns the vocabulary.
+ 
+ - **Canvas authority**: new authoring writes `viewBox="0 0 W H"` with positive integer pixels from the lock, or from the first SVG under `quick-generate`; all pages and Layout prototypes in one build share it, optional root `width`/`height` never override it, and a root `<svg>` transform is forbidden. Export quantizes once at `1 SVG px = 9,525 EMU`.
+-- **Font portability**: resolve an explicit user/template delivery target first; otherwise default to Windows Microsoft PowerPoint with locale following the deck's primary language. Exported Latin/EA faces must be installed or approved on that target. The authoring host's fonts affect SVG preview and measurement only and MUST NOT select PPTX faces; a local counterpart may appear only as a preview tail that preserves the same export resolution. `@font-face` remains forbidden; the family choice belongs to the planning role ([`plan-core.md`](plan-core.md) §6.2, shared by Default and Quick).
++- **Font portability**: set `PPT_MASTER_FONT_TARGET=mac|windows` for an explicit user/template delivery target; otherwise choose Mac on macOS and Windows on Windows/Linux, with locale following the deck's primary language. Exported Latin/EA faces must be installed or approved on that target. The host OS selects only an unspecified target; named Mac faces remain in a Mac PPTX and map to their Windows equivalents in a Windows PPTX. A PPTX does not switch faces when opened on another OS. `@font-face` remains forbidden; the family choice belongs to the planning role ([`plan-core.md`](plan-core.md) §6.2, shared by Default and Quick).
+ - **Icon placeholders**: `<use data-icon="library/name">` is a pipeline-specific form, distinct from local SVG reuse. Follow the contract in [`../templates/icons/_index.md`](../templates/icons/_index.md).
+ - **Local reuse**: ordinary same-document `<use>` follows §1.3.
+ 

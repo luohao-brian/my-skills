@@ -19,7 +19,8 @@ VOLCENGINE_MODEL=doubao-seedream-5.0-pro
 
 Keep the credential in the selected `.env`, outside the Skill source. These
 variables are optional overrides; normal OpenClaw use only needs
-`ARK_AGENT_PLAN_API_KEY`.
+`ARK_AGENT_PLAN_API_KEY`. Set an explicit `VOLCENGINE_BASE_URL` and matching
+credential to use the upstream Ark API or LAS gateway instead.
 
 ## Narration (TTS)
 

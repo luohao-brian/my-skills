@@ -350,7 +350,7 @@ authoring guidance in
 Run this manual smoke from the repository root after changing
 `shape_boolean_svg.py`, preset geometry, path conversion, or custom-geometry
 import/export. It uses only a gitignored `projects/_smoke_*` workspace and the
-inline-smoke convention from [`code-style.md`](https://github.com/hugohe3/ppt-master/blob/v6.9.0/docs/rules/code-style.md)
+inline-smoke convention from [`code-style.md`](https://github.com/hugohe3/ppt-master/blob/v6.10.0/docs/rules/code-style.md)
 §11; do not turn it into a test file or example deck.
 
 ```bash
@@ -779,7 +779,8 @@ skeleton by default (kind `deck`; choose `--kind layout` for a neutral Layout
 publication). The skeleton records canvas, source slide count, Master/Layout keys,
 picker names, slots, and a Source Preservation Map. Identity and design prose
 remain TODOs; finish them before registration. Resolved workspaces under
-`{baseDir}/templates/<kind_dir>/` use `templates/design_spec.md`;
+`{baseDir}/templates/<kind_dir>/` (built-in) or
+`{baseDir}/templates/local/<kind_dir>/` (personal) use `templates/design_spec.md`;
 all other workspaces use `templates/design_spec.<kind>.TODO.md`, even when their
 `templates/` is empty. The `spec_skeleton` receipt records that path.
 See [template-tools.md](template-tools.md#mirror-publication). This validator/publisher is for Type A mirror,

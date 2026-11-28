@@ -71,14 +71,14 @@ Configuration sources:
    - Clone repo root
    - `~/.ppt-master/.env`
 
-The active backend must always be selected explicitly via `IMAGE_BACKEND`.
+This distribution uses `volcengine` by default; set `IMAGE_BACKEND` to select another backend.
 
 Example `.env`:
 
 ```env
 IMAGE_BACKEND=openai
 OPENAI_API_KEY=sk-xxx
-OPENAI_MODEL=gpt-image-2.5-sunburst
+OPENAI_MODEL=gpt-image-2.6-sunburst
 # Optional proxy
 # OPENAI_BASE_URL=http://127.0.0.1:3000/v1
 # OpenAI-compatible provider knobs:
@@ -101,15 +101,15 @@ Example process environment:
 ```bash
 export IMAGE_BACKEND=openai
 export OPENAI_API_KEY=sk-xxx
-export OPENAI_MODEL=gpt-image-2.5-sunburst
+export OPENAI_MODEL=gpt-image-2.6-sunburst
 export OPENAI_OUTPUT_FORMAT=png
 ```
 
 Current process environment wins over `.env`.
 
 OpenAI backend notes:
-- `gpt-image-2.5-sunburst` is the default OpenAI model. `gpt-image-2.5-flare` shares its token rates; OpenAI positions Sunburst for editing precision and Flare for fast everyday generation ([models](https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst)).
-- `gpt-image-2.6-sunburst` and `gpt-image-2.6-flare` take the same handling as the 2.5 models below (sizes, `xhigh`/`max`, transparency, no `OPENAI_INPUT_FIDELITY`) and the same token rates, but have no Batch endpoint. Measured on 2026-11-05 at `1536x864`: `quality=medium` (the `1K` default) returned 924 output tokens versus 280 for 2.5; `high` returned 1078 for both ([models](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst)).
+- `gpt-image-2.6-sunburst` is the default OpenAI model. `gpt-image-2.6-flare` shares its token rates; OpenAI positions Sunburst for editing precision and Flare for fast everyday generation ([models](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst)). The 2.6 models have no Batch endpoint.
+- `gpt-image-2.5-sunburst` and `gpt-image-2.5-flare` take the same handling below (sizes, `xhigh`/`max`, transparency, no `OPENAI_INPUT_FIDELITY`) and the same token rates at `high`, plus Batch support. Measured on 2026-11-05 at `1536x864`: `quality=medium` (the `1K` default) returned 924 output tokens on 2.6 versus 280 on 2.5; `high` returned 1078 for both ([models](https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst)).
 - Requests are sent with plain `requests.post()` to improve compatibility with
   OpenAI-compatible proxies that block the OpenAI SDK's `httpx` transport.
 - With `OPENAI_QUALITY` unset or `auto`, `image_size` also sets quality: `512px` low, `1K` medium, `2K` and `4K` high; set `OPENAI_QUALITY` to decouple them.
@@ -155,6 +155,16 @@ MINIMAX_API_KEY=your-api-key
 # MINIMAX_MODEL=image-01
 ```
 
+This distribution serves Seedream through three gateways whose keys are not interchangeable:
+
+| Gateway | Key | `VOLCENGINE_BASE_URL` | Default model |
+|---|---|---|---|
+| Agent Plan (default) | `ARK_AGENT_PLAN_API_KEY` | `https://ark.cn-beijing.volces.com/api/plan/v3` | `doubao-seedream-5.0-pro` |
+| Ark | `ARK_API_KEY` | `https://ark.cn-beijing.volces.com/api/v3` | `doubao-seedream-5-0-pro-260628` |
+| LAS | `LAS_API_KEY` | `https://operator.las.cn-beijing.volces.com/api/v1` | `doubao-seedream-4-5-251128` |
+
+Without `VOLCENGINE_BASE_URL`, the backend uses Agent Plan when `ARK_AGENT_PLAN_API_KEY` is set, LAS only when `LAS_API_KEY` is the sole remaining key, and Ark otherwise. It sends the key for the chosen gateway; `VOLCENGINE_API_KEY` is a shared fallback for Ark and LAS only. `VOLCENGINE_MODEL` accepts Seedream 5.0 pro, 5.0 flash (`doubao-seedream-5-0-flash-260915`), and 4.5. Seedream 5.0 pro / flash allow 921,600–4,624,220 total pixels, so a `4K` request outputs the largest legal size near 2K. Ark is retiring Seedream 4.5 ([deprecation notice](https://docs.volcengine.com/docs/ark/model-deprecation-notice)).
+
 ### Animated GIF output (OpenAI only)
 
 `--gif-frames N` requests 2–16 frames from `gpt-image-2.6-*` (Sunburst / Flare,
@@ -162,12 +172,12 @@ including snapshots) or a later 2.x minor. `--gif-frame-ms MS` requires
 `--gif-frames` and accepts a positive integer; omission leaves the API default
 of 200 ms. Both flags are single-image only and reject `--manifest`,
 `--render-md`, and `--list-backends`. Other backends reject GIF requests locally.
-The default OpenAI model is 2.5, so select a supported model explicitly or via
-`OPENAI_MODEL`.
+The default OpenAI model (`gpt-image-2.6-sunburst`) supports GIF output directly;
+use `OPENAI_MODEL` or `--model` to select Flare or a snapshot.
 
 ```bash
 python3 scripts/image_gen.py "A looping ripple" --backend openai \
-  --model gpt-image-2.6-sunburst --gif-frames 9 --gif-frame-ms 200 --aspect_ratio 16:9
+  --gif-frames 9 --gif-frame-ms 200 --aspect_ratio 16:9
 python3 scripts/image_gen.py "Animate the clouds" --backend openai \
   --model gpt-image-2.6-flare --reference-image scene.png --gif-frames 8
 ```
@@ -200,7 +210,7 @@ reports frame size, count, and duration. The API bytes are saved unchanged as
 
 ## `image_gen.py --manifest` runner and legacy manifest spellings
 
-Each item is written once in its filename's format, whatever the backend returns (a `.jpg` item as JPEG quality 90, a `.png` item as PNG). Validates the file behind every `Generated` row before skipping it, iterates retryable rows with bounded adaptive concurrency, and writes each status atomically; a missing or corrupt file returns to `Failed`, and persistent rate limits end the run as retryable `Failed`. Options: `--concurrency` (default `IMAGE_CONCURRENCY` or 3; halves on rate limit, min 1 — in manifest mode a backend returns a rate limit at once instead of retrying it, so the runner's halving and Retry-After pause act on the first 429; other transient errors keep the backend's own retries), `--image_size`, `--output`/`-o`, `--backend`/`-b`, `--model`/`-m`, `--list-backends`. Interrupting is safe (completed items stay `Generated`); the Markdown sidecar re-renders on completion, or run `--render-md` after an interruption. Configuration: process environment first, then the first `.env` in cwd, the skill directory, the clone root, `~/.ppt-master/.env` — `IMAGE_BACKEND` (required; `--list-backends` shows the set and support tiers), `IMAGE_CONCURRENCY`, provider-specific `{PROVIDER}_API_KEY` / `_BASE_URL` / `_MODEL` (never `IMAGE_API_KEY` / `IMAGE_MODEL` / `IMAGE_BASE_URL`), and for OpenAI-compatible platforms `OPENAI_SIZE_PRESET` (`auto|legacy|gpt-image|gpt-image-2|dall-e-2`), `OPENAI_RESPONSE_FORMAT` (`auto|b64_json|url|omit`), `OPENAI_QUALITY` (`auto|omit|low|medium|high|xhigh|max|standard|hd`; `xhigh/max` only for the two 2.5 models and their snapshots) under `IMAGE_BACKEND=openai`; see `.env.example`. The single-image form `image_gen.py "prompt" --filename …` remains for ad-hoc re-rolls.
+Each item is written once in its filename's format, whatever the backend returns (a `.jpg` item as JPEG quality 90, a `.png` item as PNG). Validates the file behind every `Generated` row before skipping it, iterates retryable rows with bounded adaptive concurrency, and writes each status atomically; a missing or corrupt file returns to `Failed`, and persistent rate limits end the run as retryable `Failed`. Options: `--concurrency` (default `IMAGE_CONCURRENCY` or 3; halves on rate limit, min 1 — in manifest mode a backend returns a rate limit at once instead of retrying it, so the runner's halving and Retry-After pause act on the first 429; other transient errors keep the backend's own retries), `--image_size`, `--output`/`-o`, `--backend`/`-b`, `--model`/`-m`, `--list-backends`. Interrupting is safe (completed items stay `Generated`); the Markdown sidecar re-renders on completion, or run `--render-md` after an interruption. Configuration: process environment first, then the first `.env` in cwd, the skill directory, the clone root, `~/.ppt-master/.env` — `IMAGE_BACKEND` (optional here; defaults to `volcengine`; `--list-backends` shows the set and support tiers), `IMAGE_CONCURRENCY`, provider-specific `{PROVIDER}_API_KEY` / `_BASE_URL` / `_MODEL` (never `IMAGE_API_KEY` / `IMAGE_MODEL` / `IMAGE_BASE_URL`), and for OpenAI-compatible platforms `OPENAI_SIZE_PRESET` (`auto|legacy|gpt-image|gpt-image-2|dall-e-2`), `OPENAI_RESPONSE_FORMAT` (`auto|b64_json|url|omit`), `OPENAI_QUALITY` (`auto|omit|low|medium|high|xhigh|max|standard|hd`; `xhigh/max` only for the two 2.5 models and their snapshots) under `IMAGE_BACKEND=openai`; see `.env.example`. The single-image form `image_gen.py "prompt" --filename …` remains for ad-hoc re-rolls.
 
 **Compatibility**: legacy `type` values read as `background` → `hero_page` + no type, `hero` → `hero_page` + Primitive A, `portrait` → `local` + Primitive B, `typography` → `hero_page` + `embedded` + Primitive C; a missing `page_role` is `local`, a missing `text_policy` is `none` (one aggregate warning per manifest); an existing manifest lacking `deck_rendering` or an item lacking `type` replays its assembled `prompt` verbatim without reconstruction; a legacy `deck_style_anchor` or `deck_palette` never overrides `deck_rendering` / `color_scheme`; legacy `page_role: full_page` reads as `hero_page`.
 

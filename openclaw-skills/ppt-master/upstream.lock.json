@@ -3,8 +3,8 @@
   "upstream": {
     "repository": "https://github.com/hugohe3/ppt-master.git",
     "subtree": "skills/ppt-master",
-    "release": "v6.9.0",
-    "commit": "ce92fb43e4ade9c701f4c869e286f13fce743c72"
+    "release": "v6.10.0",
+    "commit": "d8f704bc8c1552d53a8769b55d1eecd22c782042"
   },
   "packaging_transforms": [
     "openclaw_frontmatter",
@@ -19,20 +19,24 @@
     "references/runtime.md",
     "references/runtime-directory.md",
     "references/runtime-dependencies.md",
+    "references/runtime-fonts.md",
     "references/runtime-media.md",
     "scripts/tts_backends/backend_volcengine.py",
+    "scripts/tests/test_agent_plan_image_bridge.py",
+    "scripts/tests/test_font_target_bridge.py",
     "scripts/tests/test_tts_provider_bridge.py"
   ],
   "core_patches": [
     "agent-plan-media-defaults.patch",
+    "font-target-selection.patch",
     "tts-provider-bridge.patch",
     "runtime-script-path.patch",
-    "macos-path-portability.patch",
-    "runtime-test-portability.patch"
+    "macos-path-portability.patch"
   ],
   "subsumed_by_upstream": [
     "formal release export requires a current passing final SVG quality report",
-    "GB18030 text source decoding"
+    "GB18030 text source decoding",
+    "test output paths use temporary directories"
   ],
   "unsupported_upstream_features": [
     "runtime attribution and independent identity guards",
