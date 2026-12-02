@@ -111,6 +111,8 @@ class AiNewsDiagnosticsTests(unittest.TestCase):
             date.fromisoformat.side_effect = datetime.fromisoformat
             rows = AIHOT.fetch_aihot(source, window)
         self.assertEqual(fetch.call_count, 2)
+        for request in fetch.call_args_list:
+            self.assertTrue(request.kwargs["accept_gzip"])
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["original_url"], "https://example.com/one")
         self.assertEqual(rows[0]["source_url"], "https://aihot.news/items/1")
@@ -520,10 +522,11 @@ class FetchTextTests(unittest.TestCase):
         response.headers.get.return_value = "gzip"
         response.headers.get_content_charset.return_value = "utf-8"
 
-        with mock.patch.object(COMMON, "urlopen", return_value=response):
-            text = COMMON.fetch_text("https://example.com/feed.xml")
+        with mock.patch.object(COMMON, "urlopen", return_value=response) as urlopen:
+            text = COMMON.fetch_text("https://example.com/feed.xml", accept_gzip=True)
 
         self.assertEqual(text, body.decode())
+        self.assertEqual(urlopen.call_args.args[0].get_header("Accept-encoding"), "gzip")
 
     def test_fetch_text_keeps_identity_payload_untouched(self) -> None:
         body = b"<?xml version='1.0'?><rss><channel/></rss>"

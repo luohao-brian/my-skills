@@ -13,8 +13,11 @@ from urllib.request import Request, urlopen
 USER_AGENT = "Mozilla/5.0 ai-news-skill/1.0"
 
 
-def fetch_text(url: str, timeout: int = 30) -> str:
-    request = Request(url, headers={"User-Agent": USER_AGENT})
+def fetch_text(url: str, timeout: int = 30, *, accept_gzip: bool = False) -> str:
+    headers = {"User-Agent": USER_AGENT}
+    if accept_gzip:
+        headers["Accept-Encoding"] = "gzip"
+    request = Request(url, headers=headers)
     last_error: Exception | None = None
     for attempt in range(3):
         try:

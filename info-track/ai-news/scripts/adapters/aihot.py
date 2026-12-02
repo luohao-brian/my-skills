@@ -30,7 +30,7 @@ def fetch_aihot(source: dict[str, Any], window: dict[str, Any] | None = None) ->
         query = {"mode": "selected", "window": "7d", "by": "published", "limit": "100"}
         if cursor:
             query["cursor"] = cursor
-        payload = json.loads(fetch_text(base + "?" + urlencode(query)))
+        payload = json.loads(fetch_text(base + "?" + urlencode(query), accept_gzip=True))
         if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
             raise ValueError("AIHOT items response has no items[]")
 
