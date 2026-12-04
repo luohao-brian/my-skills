@@ -1,40 +1,24 @@
 ---
 name: ark-tts
-description: 使用 Ark Agent Plan（默认）或 Ark API 的豆包语音接口把文本生成音频。适用于播报、旁白、配音草稿、语音接口验证和需要返回本地音频路径的任务。
+description: 使用豆包语音合成 2.0（Agent Plan 或直连）或 3.0（直连）生成普通话、英语音频和字词时间轴。适用于播报、旁白和配音。
 homepage: https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-tts
 metadata: {"openclaw":{"skillKey":"ark-tts","emoji":"🔊","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-tts","requires":{"bins":["uv"],"anyBins":["python3","python"]},"primaryEnv":"ARK_AGENT_PLAN_API_KEY","install":[{"id":"python-deps","kind":"uv","package":"requests>=2.32,<3"}]}}
 ---
 
 # Ark TTS
 
-Synthesize speech with Volcengine Ark and save the audio locally.
+Synthesize Mandarin Chinese or English speech and save the audio locally.
 
-## Optional Reads
-
-- Read [references/ark-tts.md](references/ark-tts.md) for backend, output, or failure details.
-- Read [references/seed-tts-2.0-voices.md](references/seed-tts-2.0-voices.md) when choosing or changing a voice.
-- Read `scripts/volc_tts.py --help` only when you need exact current flags.
-
-## Command
+## Commands
 
 ```bash
-uv run --no-project --with 'requests>=2.32,<3' python3 {baseDir}/scripts/volc_tts.py "要合成的文本" --output ./outputs/tts.mp3
+uv run --no-project --with 'requests>=2.32,<3' python3 {baseDir}/scripts/volc_tts.py "Welcome to the briefing." --language en --voice en_male_tim_uranus_bigtts
+uv run --no-project --with 'requests>=2.32,<3' python3 {baseDir}/scripts/volc_tts.py "欢迎收听" --model doubao-seed-tts-3.0 --language zh --instruction "语气平稳" --timestamps
 ```
 
 ## Contract
 
-1. Use Agent Plan by default. Map explicit user wording `ARK-API` or `方舟 API` to `--backend ark-api`; map `ARK-AGENT-PLAN` or `方舟 Agent Plan` to `--backend ark-agent-plan`. Never switch or retry across backends automatically. Both backends use the same `seed-tts-2.0` voice catalog.
-2. Write the audio file to the requested output path, or to `./outputs/tts/` when no path is supplied.
-3. When Ark returns subtitle/timestamp events, write a sibling `.transcript.json` timeline next to the audio file.
-4. Expect stdout JSON containing `success`, `backend`, `resource_id`, `local_path`, `transcript_path`, `transcript_segments`, `format`, `bytes`, `speaker`, and `sample_rate`.
-5. Treat credential, resource id, endpoint, or network failures as failed skill calls and surface the exact missing variable or API error.
-
-## Defaults
-
-- Endpoint: selected by `--backend`; see [references/ark-tts.md](references/ark-tts.md).
-- Resource id: fixed `seed-tts-2.0`.
-- Speaker: `zh_female_vv_uranus_bigtts` unless `--voice` selects another documented 2.0 voice.
-- Output format: `mp3`.
-
-Use CLI flags for backend, output, voice, format, sample rate, speed, language,
-and emotion. The script reads no Agent-specific config file.
+1. Default to Seed TTS 2.0 through Agent Plan. Map `ARK-API` or `方舟 API` to `--backend ark-api`. Map `ARK-AGENT-PLAN` or `方舟 Agent Plan` to `--backend ark-agent-plan`. An explicit `--model doubao-seed-tts-3.0` selects direct HTTP and uses `ARK_TTS_X_API_KEY`. Keep the selected route on errors.
+2. Pass `--language zh` for Mandarin or `--language en` for English. The script validates the language before making a request. Choose a voice that supports it using [references/ark-tts.md](references/ark-tts.md).
+3. For 3.0, pass the spoken text separately from `--instruction` and use `--timestamps` for word timing.
+4. Return the JSON `local_path` for the saved audio and `transcript_path` when timing is available. The default output directory is `./outputs/tts/`. Surface provider errors and incomplete streams as failures.

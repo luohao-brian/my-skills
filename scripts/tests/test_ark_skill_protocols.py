@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import base64
+from contextlib import redirect_stderr, redirect_stdout
+import gzip
 import importlib.util
+import io
 import json
 import os
+import shutil
+import sys
+import tempfile
 import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+import urllib.error
 from unittest.mock import patch
+import wave
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,10 +43,33 @@ SEARCH = load_script("ark_search_protocol", "openclaw-skills/ark-search/scripts/
 PLUGIN_CLI = load_script("hermes_ark_plugin_cli", "hermes-plugins/hermes-ark-plugin/cli.py")
 
 
+class SpeechResponse:
+    def __init__(self, events: list[dict], *, status_code: int = 200):
+        self.events = events
+        self.status_code = status_code
+        self.headers = {"X-Tt-Logid": "provider-log"}
+        self.closed = False
+
+    def iter_content(self, **_options):
+        yield "".join(json.dumps(event, ensure_ascii=False) for event in self.events)
+
+    def iter_lines(self, **_options):
+        for event in self.events:
+            yield json.dumps(event, ensure_ascii=False).encode()
+
+    @property
+    def text(self):
+        return json.dumps(self.json(), ensure_ascii=False)
+
+    def json(self):
+        return self.events[0]
+
+    def close(self):
+        self.closed = True
+
+
 class ArkSkillProtocolTests(unittest.TestCase):
     def test_seed_audio_prompt_only_and_ordered_voices(self) -> None:
-        import contextlib
-        import io
         import re
 
         source = (ROOT / "openclaw-skills/ark-tts/references/seed-tts-2.0-voices.md").read_text(encoding="utf-8")
@@ -50,48 +82,282 @@ class ArkSkillProtocolTests(unittest.TestCase):
         )
         self.assertEqual(SEED_AUDIO.list_voices("云舟")[0]["id"], "zh_male_m191_uranus_bigtts")
         output = io.StringIO()
-        with contextlib.redirect_stdout(output):
+        with redirect_stdout(output):
             self.assertEqual(SEED_AUDIO.main(["--list-voices", "云舟"]), 0)
         self.assertEqual(json.loads(output.getvalue())["voices"][0]["name"], "云舟 2.0")
-        effect = SEED_AUDIO.build_payload("雨夜的脚步声。无人声。", [], "mp3", 48000)
-        self.assertNotIn("references", effect)
-        self.assertEqual(effect["model"], "seed-audio-1.0")
+        effect = SEED_AUDIO.build_payload("雨夜的脚步声。无人声。", [])
+        self.assertEqual(effect, {
+            "model": "doubao-seed-audio-1-5-261128",
+            "content": [{"type": "text", "text": "雨夜的脚步声。无人声。"}],
+        })
         scene = SEED_AUDIO.build_payload(
             "@音频1说第一句，@音频2说第二句。",
-            ["zh_female_vv_uranus_bigtts", "zh_male_m191_uranus_bigtts"],
-            "mp3", 48000,
+            ["zh_female_vv_uranus_bigtts", "file://file-v-example"],
         )
-        self.assertEqual(scene["references"], [
-            {"speaker": "zh_female_vv_uranus_bigtts"},
-            {"speaker": "zh_male_m191_uranus_bigtts"},
+        self.assertEqual(scene["content"][1:], [
+            {
+                "type": "audio_url",
+                "audio_url": {"url": "speaker://zh_female_vv_uranus_bigtts"},
+                "role": "reference_audio",
+            },
+            {"type": "audio_url", "audio_url": {"url": "file://file-v-example"}, "role": "reference_audio"},
         ])
-        with self.assertRaisesRegex(ValueError, "unknown preset voice ID"):
-            SEED_AUDIO.build_payload("一句话", ["audio:/tmp/voice.wav"], "mp3", 48000)
+        with self.assertRaisesRegex(ValueError, "unknown voice"):
+            SEED_AUDIO.build_payload("一句话", ["./voice.wav"])
         with self.assertRaisesRegex(ValueError, "prompt voice labels"):
             SEED_AUDIO.build_payload(
                 "只有@音频1说话", ["zh_female_vv_uranus_bigtts", "zh_male_m191_uranus_bigtts"],
-                "mp3", 48000,
             )
         with patch.dict(os.environ, {"ARK_TTS_X_API_KEY": "tts-only"}, clear=True):
-            with self.assertRaisesRegex(ValueError, "ARK_SEED_AUDIO_API_KEY"):
+            with self.assertRaisesRegex(ValueError, "ARK_API_KEY"):
                 SEED_AUDIO.get_api_key()
-        with patch.dict(os.environ, {"ARK_SEED_AUDIO_API_KEY": "seed-only"}, clear=True):
-            self.assertEqual(SEED_AUDIO.get_api_key(), "seed-only")
+        with patch.dict(os.environ, {"ARK_API_KEY": "ark-only"}, clear=True):
+            self.assertEqual(SEED_AUDIO.get_api_key(), "ark-only")
 
-    def test_seed_audio_saves_decoded_audio_and_subtitles(self) -> None:
-        import base64
-        import tempfile
+    def test_seed_audio_invokes_all_four_tasks_and_saves_artifacts(self) -> None:
+        text_item = {"type": "text", "text": "音频制作指令"}
+        recording = {"type": "audio_url", "audio_url": {"url": "https://example.com/input.wav"}}
+        clip = {"type": "video_url", "video_url": {"url": "https://example.com/input.mov"}}
+        audio = {"url": "https://example.com/audio.wav"}
+        captions = {"format": "jsonl", "url": "https://example.com/subtitles.jsonl"}
+        cases = [
+            ("text_to_audio", {"content": [text_item]}, {"audios": [audio]}, ["audio"]),
+            (
+                "reference_to_audio",
+                {
+                    "content": [text_item, {**clip, "role": "reference_video"},
+                                {**recording, "role": "reference_audio"}],
+                    "include": ["video_url", "subtitles.jsonl"],
+                },
+                {"audios": [audio], "subtitles": [captions], "video_url": "https://example.com/video"},
+                ["audio", "subtitle", "video"],
+            ),
+            (
+                "audio_separation",
+                {"content": [text_item, {**recording, "role": "separate_audio"}]},
+                {"audios": [
+                    {**audio, "type": "speaker", "description": "dialogue"},
+                    {"url": "https://example.com/effects.wav", "type": "sfx", "description": "effects"},
+                ]},
+                ["audio", "audio"],
+            ),
+            (
+                "video_dubbing",
+                {
+                    "content": [{**clip, "role": "dubbing_video"}],
+                    "dubbing_config": {
+                        "target_language": "zh",
+                        "glossaries": [{"source": "ModelArk", "target": "ModelArk"}],
+                        "dialogue_enhancement": "medium",
+                    },
+                    "include": ["subtitles.jsonl", "subtitles_source.srt", "video_url"],
+                },
+                {
+                    "audios": [audio], "subtitles": [captions],
+                    "subtitles_source": [{"format": "srt", "url": "https://example.com/source.srt"}],
+                    "video_url": "https://example.com/dubbed.mov",
+                },
+                ["audio", "subtitle", "subtitle", "video"],
+            ),
+            (
+                "video_dubbing",
+                {
+                    "content": [{**clip, "role": "dubbing_video"}],
+                    "dubbing_config": {
+                        "target_language": "en",
+                        "custom_subtitle": {"format": "srt", "url": "tos://bucket/target.srt"},
+                    },
+                    "include": ["subtitles.srt", "subtitles_source.srt"],
+                },
+                {"audios": [audio]},
+                ["audio"],
+            ),
+        ]
+        for task, payload, content, kinds in cases:
+            with self.subTest(task=task), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                request_file = root / "request.json"
+                request_file.write_text(json.dumps(payload), encoding="utf-8")
+                reply = {
+                    "id": "ark-request", "model": SEED_AUDIO.MODEL, "content": content, "output_format": "wav",
+                    "audio_config": {"sample_rate": 44100}, "usage": {"duration_ms": 5000, "final_duration_ms": 3500},
+                }
+                calls = []
 
+                def fetch(request, *, timeout):
+                    calls.append((request, timeout))
+                    if isinstance(request, str):
+                        return io.BytesIO(request.encode())
+                    return io.BytesIO(json.dumps(reply).encode())
+
+                stdout = io.StringIO()
+                with patch.dict(os.environ, {"ARK_API_KEY": "ark-only"}, clear=True), \
+                        patch.object(SEED_AUDIO.urllib.request, "urlopen", side_effect=fetch), redirect_stdout(stdout):
+                    args = ["--request-file", str(request_file), "--output-dir", str(root / "outputs")]
+                    if task == "text_to_audio":
+                        args = ["音频制作指令", "--output", str(root / "voice.wav")]
+                    self.assertEqual(SEED_AUDIO.main(args), 0)
+                request, timeout = calls[0]
+                self.assertEqual(timeout, 900 if task == "video_dubbing" else 300)
+                self.assertEqual(request.full_url, "https://ark.cn-beijing.volces.com/api/v3/contents/generations")
+                self.assertEqual(request.get_method(), "POST")
+                self.assertEqual(request.get_header("Authorization"), "Bearer ark-only")
+                self.assertIsNone(request.get_header("X-api-key"))
+                sent = json.loads(request.data)
+                self.assertEqual(sent, {
+                    **payload, "model": SEED_AUDIO.MODEL, "output_format": "wav", "audio_config": {"sample_rate": 44100},
+                })
+                result = json.loads(stdout.getvalue())
+                self.assertEqual(result["task"], task)
+                self.assertEqual(result["request_id"], "ark-request")
+                self.assertEqual(result["usage"]["final_duration_ms"], 3500)
+                self.assertEqual([item["kind"] for item in result["artifacts"]], kinds)
+                for artifact, (url, _) in zip(result["artifacts"], calls[1:], strict=True):
+                    self.assertIsInstance(url, str)
+                    path = Path(artifact["local_path"])
+                    self.assertEqual(path.read_bytes(), url.encode())
+                    self.assertEqual(artifact["bytes"], len(url))
+                if task == "text_to_audio":
+                    self.assertEqual(Path(result["local_path"]), root / "voice.wav")
+                if task == "reference_to_audio":
+                    self.assertEqual(Path(result["artifacts"][-1]["local_path"]).suffix, ".mov")
+                if task == "audio_separation":
+                    self.assertIsNone(result["local_path"])
+                    self.assertEqual([item["track_type"] for item in result["artifacts"]], ["speaker", "sfx"])
+                if task == "video_dubbing" and len(kinds) > 1:
+                    self.assertEqual(result["artifacts"][2]["channel"], "source")
+
+    def test_seed_audio_constraints_and_external_subtitle_dubbing(self) -> None:
+        text_item = {"type": "text", "text": "生成配音"}
+        voice = {
+            "type": "audio_url",
+            "audio_url": {"url": "speaker://zh_female_vv_uranus_bigtts"},
+            "role": "reference_audio",
+        }
+        image = {"type": "image_url", "image_url": {"url": "https://example.com/portrait.png"}, "role": "reference_image"}
+        video = {"type": "video_url", "video_url": {"url": "tos://bucket/source.mp4"}, "role": "reference_video"}
+        for references in ([image], [video], [voice] * 6, [video, *([voice] * 6)]):
+            payload = {"content": [text_item, *references]}
+            self.assertEqual(SEED_AUDIO.prepare_payload(payload, None, None), "reference_to_audio")
+        with self.assertRaisesRegex(ValueError, "one image"):
+            SEED_AUDIO.prepare_payload({"content": [text_item, image, voice]}, None, None)
+        with self.assertRaisesRegex(ValueError, "six audio"):
+            SEED_AUDIO.prepare_payload({"content": [text_item, *([voice] * 7)]}, None, None)
+        with self.assertRaisesRegex(ValueError, "48000"):
+            SEED_AUDIO.prepare_payload({"content": [text_item]}, "ogg_opus", 44100)
+        dubbing = {
+            "content": [{**video, "role": "dubbing_video"}],
+            "dubbing_config": {
+                "target_language": "en",
+                "custom_subtitle": {"format": "srt", "url": "tos://bucket/captions.srt"},
+                "dialogue_enhancement": "high",
+            },
+            "include": ["subtitles.srt", "subtitles_source.srt"],
+        }
+        self.assertEqual(SEED_AUDIO.prepare_payload(dubbing, None, None), "video_dubbing")
+        with self.assertRaisesRegex(ValueError, "target_language must be zh"):
+            SEED_AUDIO.prepare_payload({
+                **dubbing, "dubbing_config": {"target_language": "fr"},
+            }, None, None)
+        with self.assertRaisesRegex(ValueError, "exclusive with glossaries"):
+            SEED_AUDIO.prepare_payload({
+                **dubbing, "dubbing_config": {**dubbing["dubbing_config"], "glossaries": [{"source": "Ark"}]},
+            }, None, None)
+        with self.assertRaisesRegex(ValueError, "no text"):
+            SEED_AUDIO.prepare_payload({**dubbing, "content": [*dubbing["content"], text_item]}, None, None)
+
+    @unittest.skipUnless(shutil.which("ffmpeg"), "FFmpeg is required for SRT audio processing")
+    def test_external_srt_mutes_delivery_gaps_and_saves_provider_copy(self) -> None:
+        subtitle_url = "https://example.com/subtitles.srt?signature=fixture-signature"
+        subtitle = b"1\n00:00:00,200 --> 00:00:00,550\nHello\n"
+        waveform = io.BytesIO()
+        with wave.open(waveform, "wb") as recording:
+            recording.setparams((1, 2, 8000, 8000, "NONE", "not compressed"))
+            recording.writeframes(b"\x80\x25" * 8000)
+        original = waveform.getvalue()
+        reply = {"id": "dubbing-request", "content": {"audios": [{"url": "https://example.com/audio.wav"}]}}
         with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / "effect.mp3"
-            result = SEED_AUDIO.save_result({
-                "audio": base64.b64encode(b"ID3test-audio").decode("ascii"),
-                "duration": 2.5,
-                "subtitle": [],
-            }, output, "mp3", 48000)
-            self.assertEqual(output.read_bytes(), b"ID3test-audio")
-            self.assertEqual(json.loads(Path(result["subtitle_path"]).read_text()), [])
-            self.assertEqual(result["bytes"], len(b"ID3test-audio"))
+            parent = Path(directory)
+            request_file = parent / "request.json"
+            request_file.write_text(json.dumps({
+                "content": [{
+                    "type": "video_url", "role": "dubbing_video", "video_url": {"url": "https://example.com/video.mp4"},
+                }],
+                "dubbing_config": {"target_language": "en"},
+            }), encoding="utf-8")
+            url_file = parent / "subtitles.url"
+            url_file.write_text("env:TEST_SUBTITLE_URL\n", encoding="utf-8")
+            output = parent / "dub.wav"
+            stdout = io.StringIO()
+            with patch.object(SEED_AUDIO.urllib.request, "urlopen", side_effect=[
+                    io.BytesIO(subtitle), io.BytesIO(json.dumps(reply).encode()), io.BytesIO(original),
+                ]) as urlopen, patch.dict(os.environ, {
+                    "ARK_API_KEY": "ark-key", "TEST_SUBTITLE_URL": subtitle_url,
+                    "PATH": os.environ.get("PATH", os.defpath),
+                }, clear=True), redirect_stdout(stdout):
+                self.assertEqual(SEED_AUDIO.main([
+                    "--request-file", str(request_file), "--subtitle-url-file", str(url_file),
+                    "--mute-outside-srt", "--output", str(output),
+                ]), 0)
+            self.assertEqual(urlopen.call_args_list[0].args[0], subtitle_url)
+            provider_request = urlopen.call_args_list[1].args[0]
+            self.assertEqual(json.loads(provider_request.data)["dubbing_config"], {
+                "target_language": "en", "custom_subtitle": {"format": "srt", "url": subtitle_url},
+            })
+            self.assertNotIn(subtitle_url, stdout.getvalue())
+            result = json.loads(stdout.getvalue())
+            self.assertEqual(result["target_language"], "en")
+            self.assertEqual(result["subtitle_audio"], {"mode": "mute_outside_srt", "cues": 1})
+            self.assertEqual(Path(result["artifacts"][0]["provider_local_path"]).read_bytes(), original)
+            self.assertEqual(result["artifacts"][1]["channel"], "input")
+            self.assertEqual(Path(result["artifacts"][1]["local_path"]).read_bytes(), subtitle)
+            with wave.open(str(output)) as recording:
+                self.assertEqual(recording.getnframes(), 8000)
+                samples = recording.readframes(8000)
+            self.assertEqual(samples[:3200], b"\0" * 3200)
+            self.assertEqual(samples[3200:8800], b"\x80\x25" * 2800)
+            self.assertEqual(samples[8800:], b"\0" * (16000 - 8800))
+
+    def test_external_srt_provider_error_redacts_private_url(self) -> None:
+        url = "https://example.com/subtitles.srt?signature=fixture-signature"
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory)
+            request_file = parent / "request.json"
+            request_file.write_text(json.dumps({
+                "content": [{
+                    "type": "video_url", "role": "dubbing_video", "video_url": {"url": "https://example.com/video.mp4"},
+                }],
+                "dubbing_config": {"target_language": "zh"},
+            }), encoding="utf-8")
+            url_file = parent / "subtitles.url"
+            url_file.write_text(url, encoding="utf-8")
+            stderr = io.StringIO()
+            with patch.object(SEED_AUDIO, "generate", side_effect=RuntimeError(f"Ark rejected SRT {url}")), \
+                    patch.dict(os.environ, {"ARK_API_KEY": "ark-key"}, clear=True), redirect_stderr(stderr):
+                self.assertEqual(SEED_AUDIO.main([
+                    "--request-file", str(request_file), "--subtitle-url-file", str(url_file),
+                    "--output-dir", str(parent),
+                ]), 1)
+            self.assertEqual(json.loads(stderr.getvalue())["error"], "Ark rejected SRT [REDACTED]")
+            self.assertEqual(set(parent.iterdir()), {request_file, url_file})
+
+    def test_seed_audio_download_failure_preserves_existing_output(self) -> None:
+        artifacts = SEED_AUDIO.collect_artifacts({
+            "content": {
+                "audios": [{"url": "https://example.com/clip.wav"}],
+                "subtitles": [{"format": "srt", "url": "https://example.com/captions.srt"}],
+            },
+        }, "wav", ".mp4")
+        denied = urllib.error.HTTPError("https://example.com/captions.srt", 403, "expired", None, None)
+        with tempfile.TemporaryDirectory() as directory:
+            parent = Path(directory)
+            output = parent / "original.wav"
+            output.write_bytes(b"original audio")
+            with patch.object(SEED_AUDIO.urllib.request, "urlopen", side_effect=[io.BytesIO(b"new audio"), denied]):
+                with self.assertRaisesRegex(RuntimeError, "HTTP 403"):
+                    SEED_AUDIO.save_artifacts(artifacts, output, parent, 30)
+            self.assertEqual(output.read_bytes(), b"original audio")
+            self.assertEqual(list(parent.iterdir()), [output])
 
     def test_hermes_plugin_manifest_and_default_config(self) -> None:
         manifest = (ROOT / "hermes-plugins/hermes-ark-plugin/plugin.yaml").read_text(encoding="utf-8")
@@ -540,6 +806,9 @@ class ArkSkillProtocolTests(unittest.TestCase):
         self.assertEqual(params["audio_params"]["format"], "mp3")
         self.assertTrue(params["audio_params"]["enable_subtitle"])
         self.assertTrue(json.loads(params["additions"])["enable_subtitle"])
+        self.assertEqual(json.loads(params["additions"])["explicit_language"], "zh-cn")
+        english = TTS.build_payload("hello", "voice-id", "mp3", 24000, language="en-US")
+        self.assertEqual(json.loads(english["req_params"]["additions"])["explicit_language"], "en")
         self.assertEqual(params["audio_params"]["speed_ratio"], 1.0)
         segment = TTS.words_to_segment({
             "text": "official protocol",
@@ -550,6 +819,181 @@ class ArkSkillProtocolTests(unittest.TestCase):
         }, 0)
         self.assertEqual(segment["start_time_ms"], 125)
         self.assertEqual(segment["end_time_ms"], 1250)
+
+    def test_tts_2_old_commands_keep_agent_plan_and_direct_requests(self) -> None:
+        for backend, flags, segment, key in (
+            ("ark-agent-plan", [], "/plan", "plan-key"),
+            ("ark-api", ["--backend", "ark-api"], "", "speech-key"),
+        ):
+            with self.subTest(backend=backend), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "old.mp3"
+                response = SpeechResponse([
+                    {"code": 0, "data": base64.b64encode(b"legacy audio").decode()},
+                    {"code": 0, "sentence": {"text": "旧", "words": [{"word": "旧", "startTime": 0, "endTime": 0.5}]}},
+                    {"code": 20000000},
+                ])
+                captured = []
+
+                def post(url, **options):
+                    captured.append((url, options))
+                    return response
+
+                stdout = io.StringIO()
+                with patch.dict(os.environ, {
+                    "ARK_AGENT_PLAN_API_KEY": "plan-key", "ARK_TTS_X_API_KEY": "speech-key",
+                }, clear=True), patch.dict(sys.modules, {"requests": SimpleNamespace(post=post)}), redirect_stdout(stdout):
+                    self.assertEqual(TTS.main(["旧", *flags, "--output", str(output)]), 0)
+                [(url, options)] = captured
+                self.assertEqual(url, f"https://openspeech.bytedance.com/api/v3{segment}/tts/unidirectional")
+                self.assertEqual(options["headers"]["X-Api-Key"], key)
+                self.assertEqual(options["headers"]["X-Api-Resource-Id"], "seed-tts-2.0")
+                self.assertEqual(options["json"], TTS.build_payload("旧", TTS.DEFAULT_VOICE, "mp3", 24000))
+                self.assertTrue(response.closed)
+                payload = json.loads(stdout.getvalue())
+                self.assertEqual(payload["backend"], backend)
+                self.assertEqual(payload["resource_id"], "seed-tts-2.0")
+                self.assertEqual(output.read_bytes(), b"legacy audio")
+                self.assertEqual(json.loads(Path(payload["transcript_path"]).read_text())[0]["end_time_ms"], 500)
+
+    def test_tts_3_direct_sends_instructions_and_saves_word_timestamps(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "new.mp3"
+            options_file = Path(directory) / "tts-options.json"
+            options_file.write_text(json.dumps({
+                "voice_settings": {"volume": 1.1, "pitch": -1, "instructions": ["Original instruction"]},
+                "pronunciation_dictionary": {"tone": ["Ark/Model Ark"]},
+                "output_format": {"bit_rate": 64000},
+                "enable_markdown_filter": True,
+                "silence_duration": 350,
+            }), encoding="utf-8")
+            response = SpeechResponse([
+                {"event": "ready", "session_id": "session"},
+                {"event": "audio", "audio": base64.b64encode(b"audio-").decode()},
+                {"event": "alignment", "text": "Hello Ark", "words": [
+                    {"word": "Hello", "startTime": 0.08, "endTime": 0.16},
+                    {"word": "Ark", "startTime": 0.36, "endTime": 0.44},
+                ]},
+                {"event": "audio", "audio": base64.b64encode(b"bytes").decode()},
+                {"event": "final", "is_final": True, "reason": "TTS_STREAM_FINAL_REASON_CLOSED"},
+            ])
+            captured = []
+
+            def post(url, **options):
+                captured.append((url, options))
+                return response
+
+            stdout = io.StringIO()
+            with patch.dict(os.environ, {"ARK_TTS_X_API_KEY": "speech-key"}, clear=True), \
+                    patch.dict(sys.modules, {"requests": SimpleNamespace(post=post)}), redirect_stdout(stdout):
+                self.assertEqual(TTS.main([
+                    "Hello Ark", "--model", "doubao-seed-tts-3.0", "--language", "en", "--timestamps",
+                    "--instruction", "Speak calmly", "--instruction", "Read as a narrator",
+                    "--speed", "1.15", "--options-file", str(options_file), "--output", str(output),
+                ]), 0)
+            [(url, options)] = captured
+            self.assertEqual(url, "https://voice.cn-beijing.volces.com/api/v3/text-to-speech/"
+                                  "multi_female_tuanzi_v3_uranus_bigtts/streaming")
+            self.assertEqual(options["headers"]["X-Api-Key"], "speech-key")
+            self.assertIn("X-Request-Id", options["headers"])
+            self.assertNotIn("X-Api-Resource-Id", options["headers"])
+            self.assertTrue(options["stream"])
+            self.assertFalse(options["allow_redirects"])
+            self.assertEqual(options["json"], {
+                "model_id": "doubao-seed-tts-3.0", "text": "Hello Ark", "language_code": "en",
+                "voice_settings": {
+                    "volume": 1.1, "pitch": -1, "speed": 1.15, "instructions": ["Speak calmly", "Read as a narrator"],
+                },
+                "pronunciation_dictionary": {"tone": ["Ark/Model Ark"]},
+                "output_format": {"format": "mp3", "sample_rate": 24000, "bit_rate": 64000},
+                "enable_subtitle": True, "enable_markdown_filter": True, "silence_duration": 350,
+            })
+            self.assertTrue(response.closed)
+            result = json.loads(stdout.getvalue())
+            self.assertEqual(result["backend"], "ark-api")
+            self.assertEqual(result["model"], "doubao-seed-tts-3.0")
+            self.assertIsNone(result["resource_id"])
+            self.assertEqual(output.read_bytes(), b"audio-bytes")
+            transcript = json.loads(Path(result["transcript_path"]).read_text())
+            self.assertEqual(transcript, [{
+                "id": 0, "text": "Hello Ark", "start_time_ms": 80, "end_time_ms": 440,
+                "words": [
+                    {"text": "Hello", "start_time_ms": 80, "end_time_ms": 160},
+                    {"text": "Ark", "start_time_ms": 360, "end_time_ms": 440},
+                ],
+            }])
+
+    def test_tts_3_ssml_and_format_options(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            ssml = Path(directory) / "script.ssml"
+            ssml.write_text("<speak>你好</speak>", encoding="utf-8")
+            args = SimpleNamespace(
+                options_file=None, ssml_file=ssml, text=None, language=None, timestamps=False,
+                format="ogg_opus", sample_rate=None, speed=None, instruction=None,
+            )
+            payload = TTS.build_tts_3_payload(args)
+            self.assertEqual(payload, {
+                "model_id": "doubao-seed-tts-3.0", "ssml": "<speak>你好</speak>",
+                "language_code": "zh", "enable_subtitle": False,
+                "output_format": {"format": "ogg_opus", "sample_rate": 48000},
+            })
+            args.sample_rate = 24000
+            with self.assertRaisesRegex(ValueError, "48000"):
+                TTS.build_tts_3_payload(args)
+
+    def test_tts_3_rejects_agent_plan_before_reading_credentials(self) -> None:
+        stderr = io.StringIO()
+        with patch.object(TTS, "resolve_backend") as resolve_backend, redirect_stderr(stderr):
+            with self.assertRaises(SystemExit):
+                TTS.main(["你好", "--model", "doubao-seed-tts-3.0", "--backend", "ark-agent-plan"])
+        resolve_backend.assert_not_called()
+        self.assertIn("requires --backend ark-api", stderr.getvalue())
+
+    def test_tts_rejects_other_languages_before_reading_credentials(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            options_file = Path(directory) / "options.json"
+            options_file.write_text('{"language_code":"auto"}', encoding="utf-8")
+            for bad_flags in (
+                ["--language", "fr"],
+                ["--model", TTS.TTS_3_MODEL, "--language", "zh-CN-x-sichuan"],
+                ["--model", TTS.TTS_3_MODEL, "--options-file", str(options_file)],
+            ):
+                with self.subTest(flags=bad_flags):
+                    stderr = io.StringIO()
+                    with patch.object(TTS, "resolve_backend") as resolve_backend, redirect_stderr(stderr):
+                        self.assertEqual(TTS.main(["你好", *bad_flags]), 2)
+                    resolve_backend.assert_not_called()
+                    self.assertIn("language must be zh", json.loads(stderr.getvalue())["error"])
+
+    def test_tts_3_failure_does_not_publish_partial_audio(self) -> None:
+        audio = {"event": "audio", "audio": base64.b64encode(b"partial audio").decode()}
+        failed_events = [
+            (200, [audio, {"event": "error", "error": {
+                "code": "invalid_parameters", "message": "Unsupported language_code", "request_id": "server-req",
+            }}], "invalid_parameters"),
+            (400, [{"event": "error", "error": {"code": "invalid_parameters", "message": "Provider validation"}}],
+             "HTTP 400: invalid_parameters"),
+            (200, [audio], "without a successful final"),
+            (200, [{"event": "audio", "audio": "%%%"}], "invalid Base64"),
+            (200, [audio, {"event": "final", "is_final": True, "reason": "TTS_STREAM_FINAL_REASON_FLUSHED"}],
+             "unexpected TTS 3.0 final"),
+        ]
+        for status, frames, error in failed_events:
+            with self.subTest(error=error), tempfile.TemporaryDirectory() as directory:
+                output = Path(directory) / "existing.mp3"
+                output.write_bytes(b"existing audio")
+                response = SpeechResponse(frames, status_code=status)
+                stdout = io.StringIO()
+                stderr = io.StringIO()
+                with patch.dict(os.environ, {"ARK_TTS_X_API_KEY": "speech-key"}, clear=True), \
+                        patch.dict(sys.modules, {"requests": SimpleNamespace(post=lambda *a, **kw: response)}), \
+                        redirect_stdout(stdout), redirect_stderr(stderr):
+                    self.assertEqual(TTS.main(["你好", "--model", TTS.TTS_3_MODEL, "--output", str(output)]), 1)
+                self.assertTrue(response.closed)
+                self.assertFalse(stdout.getvalue())
+                self.assertIn(error, json.loads(stderr.getvalue())["error"])
+                self.assertIn("log_id=provider-log", stderr.getvalue())
+                self.assertEqual(output.read_bytes(), b"existing audio")
+                self.assertEqual(list(Path(directory).iterdir()), [output])
 
     def test_stt_receives_while_audio_is_still_being_sent(self) -> None:
         class FakeWebSocket:
@@ -610,6 +1054,19 @@ class ArkSkillProtocolTests(unittest.TestCase):
             "X-Api-Sequence: -1",
             "X-Api-Key: speech-key",
         ])
+
+    def test_stt_initial_frame_uses_requested_language(self) -> None:
+        for language in (None, "zh-CN", "en-US"):
+            with self.subTest(language=language):
+                frame = STT.full_request(1, "wav", "raw", 16000, language)
+                request = json.loads(gzip.decompress(frame[12:]))
+                if language is None:
+                    self.assertNotIn("language", request["audio"])
+                else:
+                    self.assertEqual(request["audio"]["language"], language)
+                self.assertNotIn("language", request["request"])
+        with self.assertRaisesRegex(ValueError, "language must be zh-CN"):
+            STT.full_request(1, "wav", "raw", 16000, "fr-FR")
 
     def test_stt_chunks_pcm_by_audio_duration(self) -> None:
         one_second_pcm = b"\x00" * (16000 * 2)

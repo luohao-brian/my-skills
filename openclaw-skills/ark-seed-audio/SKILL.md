@@ -1,38 +1,24 @@
 ---
 name: ark-seed-audio
-description: 使用 Ark API 的豆包 Seed Audio 1.0 接口把文本生成音效、多人对白或完整场景音频。适用于拟音、环境声、角色互动和音频场景创作。
+description: 使用方舟 Seed Audio 1.5 生成普通话或英语对白、音效和配乐，支持参考素材、音频分轨和中英视频翻配。
 homepage: https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-seed-audio
-metadata: {"openclaw":{"skillKey":"ark-seed-audio","emoji":"🎧","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-seed-audio","primaryEnv":"ARK_SEED_AUDIO_API_KEY","requires":{"bins":["python3"],"env":["ARK_SEED_AUDIO_API_KEY"]}}}
+metadata: {"openclaw":{"skillKey":"ark-seed-audio","emoji":"🎧","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-seed-audio","primaryEnv":"ARK_API_KEY","requires":{"bins":["python3"],"env":["ARK_API_KEY"]}}}
 ---
 
 # Ark Seed Audio
 
-Generate sound effects, dialogue, or a complete audio scene with Seed Audio 1.0 and save the audio locally.
+Generate audio, separate tracks, or dub video with Seed Audio 1.5 through the Ark Content Generation API. The script uses `ARK_API_KEY`.
 
-## Optional Reads
-
-- Read [references/usage.md](references/usage.md) for credentials, output, prompt examples, or failures.
-- Read [references/preset-voices.json](references/preset-voices.json) or use `--list-voices` when choosing a preset voice. This catalog matches the Ark TTS 2.0 preset list.
-- Read `scripts/seed_audio.py --help` only when exact flags are needed.
-
-## Command
+## Commands
 
 ```bash
-python3 {baseDir}/scripts/seed_audio.py --prompt-file ./scene.txt --output "$HOME/Documents/agent-workspace/scene.mp3"
+python3 {baseDir}/scripts/seed_audio.py --prompt-file ./scene.txt --output "$HOME/Documents/agent-workspace/scene.wav"
+python3 {baseDir}/scripts/seed_audio.py --request-file ./request.json --output-dir "$HOME/Documents/agent-workspace"
 ```
-
-For speech, add `--voice <voice_id>` once per character in prompt order. Refer to them as `@音频1`, `@音频2` in the prompt.
 
 ## Contract
 
-1. Use the Ark API audio-generation endpoint with `ARK_SEED_AUDIO_API_KEY`. Agent Plan support for this model is not established; do not switch credentials or endpoints.
-2. For sound effects without speech, describe the sound source, action, distance, space, duration, and timing. Omit `--voice`.
-3. Select speech voices from the same Seed TTS 2.0 preset catalog used by `ark-tts`. For multi-character audio, put exact lines, role, delivery, and approximate cue times in the prompt. List `--voice` values in the same order as their `@音频N` labels.
-4. Save the returned audio to the requested path, or under `$HOME/Documents/agent-workspace/ark-seed-audio/` by default. Save returned subtitles as a sibling `.subtitle.json` when present. Report the local audio path and any provider error.
-5. Treat prompt timing and duration as generation controls, not frame-exact guarantees. Listen to the result before asserting that a requested sound, emotion, or cue was achieved.
-
-## Defaults
-
-- Model: `seed-audio-1.0` through Ark API.
-- Voice: none for sound effects; choose documented presets with `--voice` for speech.
-- Output format: `mp3`.
+1. For prompt-driven audio, pass text or `--prompt-file` with the complete Mandarin or English dialogue. When the user specifies voices, pass them in `@音频N` order and use `--list-voices` for preset IDs.
+2. Read [references/usage.md](references/usage.md) for media references, track separation, or dubbing with `--request-file`. Use only the reference items the task specifies. A video by itself uses one `reference_video`.
+3. For dubbing, use `target_language` `zh` or `en`. Pass the unopened SRT address file to `--subtitle-url-file` and use `test -s` for presence checks. For private signed addresses, a file containing `env:VARIABLE` lets the script resolve the address directly. For silence outside the cues, add `--mute-outside-srt` and use the saved input SRT to check the final files.
+4. Pass the requested output format explicitly with `--output-dir`, for example `--format mp3`. Use `--output` for a single audio file. Return the requested files from `artifacts` and report any provider, download, or processing failure.

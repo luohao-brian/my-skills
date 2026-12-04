@@ -17,16 +17,15 @@ and the script does not fall back between backends.
 - Header `X-Api-Sequence`: `-1`
 - This implementation uses the new-console `X-Api-Request-Id` plus `X-Api-Sequence` request form.
 - `X-Api-Connect-Id` is an alternative request correlation header used by compatible examples. This implementation does not need to send it; it is not a response-only field.
-- Official Agent Plan API: https://www.volcengine.com/docs/82379/2516286?lang=zh
-- Official binary protocol: https://www.volcengine.com/docs/6561/1354869?lang=zh
+- `--language zh-CN` sends `audio.language=zh-CN` for Mandarin. `--language en-US` sends `audio.language=en-US` for English. With the flag omitted, the request uses the provider's default recognition.
+- [Agent Plan speech API](https://console.volcengine.com/ark/region:cn-beijing/docs/agent-plan-personal-voice-model)
+- [Streaming-input ASR protocol and language codes](https://docs.volcengine.com/docs/doubao-voice/unidirectional-streaming-automatic-speech-recognition-websocket?lang=zh)
 
 ## Usage
 
 ```bash
-python3 {baseDir}/scripts/volc_stt.py ./meeting.wav
-python3 {baseDir}/scripts/volc_stt.py ./meeting.wav --backend ark-api
-python3 {baseDir}/scripts/volc_stt.py ./voice.ogg --format ogg --codec opus
-python3 {baseDir}/scripts/volc_stt.py ./clip.mp3 --raw
+uv run --no-project --with 'websocket-client>=1.7,<2' python3 {baseDir}/scripts/volc_stt.py ./meeting.wav --language zh-CN
+uv run --no-project --with 'websocket-client>=1.7,<2' python3 {baseDir}/scripts/volc_stt.py ./clip.mp3 --backend ark-api --language en-US --raw
 ```
 
 ## Audio Hints
@@ -38,7 +37,7 @@ python3 {baseDir}/scripts/volc_stt.py ./clip.mp3 --raw
 - The script derives duration from PCM or WAV metadata. It preserves complete MP3 frames and Ogg Opus pages when grouping encoded audio into approximately 100-200 ms packages.
 - It paces packages by their calculated audio duration while continuously receiving provider frames, then waits for the final package.
 - Invalid or mismatched audio metadata fails before audio packages are sent.
-- Default output omits the provider payload; `--raw` includes it.
+- The result's `language` records the requested language, or `null` for provider default. `--raw` includes the provider payload. Read `raw.result.utterances` for any returned sentence and word timings.
 
 ## Failure Reporting
 

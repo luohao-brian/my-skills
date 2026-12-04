@@ -39,6 +39,7 @@ BACKENDS = {
     },
 }
 RESOURCE_ID = "volc.seedasr.sauc.duration"
+LANGUAGES = ("zh-CN", "en-US")
 DEFAULT_SAMPLE_RATE = 16000
 DEFAULT_SEG_DURATION_MS = 200
 MIN_SEG_DURATION_MS = 100
@@ -315,7 +316,7 @@ def header(message_type: int, flags: int) -> bytes:
     ])
 
 
-def full_request(seq: int, audio_format: str, codec: str, rate: int) -> bytes:
+def full_request(seq: int, audio_format: str, codec: str, rate: int, language: str | None = None) -> bytes:
     payload = {
         "user": {"uid": "openclaw-stt"},
         "audio": {
@@ -331,6 +332,10 @@ def full_request(seq: int, audio_format: str, codec: str, rate: int) -> bytes:
             "enable_punc": True,
         },
     }
+    if language is not None:
+        if language not in LANGUAGES:
+            raise ValueError("language must be zh-CN (Mandarin Chinese) or en-US (English)")
+        payload["audio"]["language"] = language
     compressed = gzip.compress(json.dumps(payload, ensure_ascii=False).encode("utf-8"))
     return header(CLIENT_FULL_REQUEST, FLAG_POS_SEQUENCE) + seq.to_bytes(4, "big", signed=True) + len(compressed).to_bytes(4, "big") + compressed
 
@@ -383,6 +388,7 @@ def transcribe_stream(
     audio_format: str,
     codec: str,
     sample_rate: int,
+    language: str | None = None,
     segment_duration_ms: int = DEFAULT_SEG_DURATION_MS,
     timeout_seconds: float = REQUEST_TIMEOUT_SECONDS,
 ) -> tuple[str, dict[str, Any] | None]:
@@ -395,7 +401,7 @@ def transcribe_stream(
     )
 
     seq = 1
-    ws.send_binary(full_request(seq, audio_format, codec, sample_rate))
+    ws.send_binary(full_request(seq, audio_format, codec, sample_rate, language))
     seq += 1
     response = parse_response(ws.recv())
     if response["code"] != 0:
@@ -466,6 +472,7 @@ def main() -> int:
     parser.add_argument("--sample-rate", type=int, choices=[DEFAULT_SAMPLE_RATE], default=DEFAULT_SAMPLE_RATE)
     parser.add_argument("--raw", action="store_true", help="Include the final provider payload")
     parser.add_argument("--backend", choices=BACKENDS, default=DEFAULT_BACKEND)
+    parser.add_argument("--language", choices=LANGUAGES, help="zh-CN for Mandarin Chinese or en-US for English")
     args = parser.parse_args()
 
     try:
@@ -502,6 +509,7 @@ def main() -> int:
             audio_format=audio_format,
             codec=codec,
             sample_rate=args.sample_rate,
+            language=args.language,
         )
         result = {
             "success": True,
@@ -511,6 +519,7 @@ def main() -> int:
             "transcript": final_text,
             "duration_ms": (final_payload or {}).get("audio_info", {}).get("duration"),
             "resource_id": RESOURCE_ID,
+            "language": args.language,
         }
         if args.raw:
             result["raw"] = final_payload

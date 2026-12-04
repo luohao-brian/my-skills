@@ -98,9 +98,9 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 | `ark-file` | [`openclaw-skills/ark-file/`](openclaw-skills/ark-file/) | 多模态文件上传、查询、等待和删除 |
 | `ark-image-gen` | [`openclaw-skills/ark-image-gen/`](openclaw-skills/ark-image-gen/) | Seedream 图片生成 |
 | `ark-video-gen` | [`openclaw-skills/ark-video-gen/`](openclaw-skills/ark-video-gen/) | Seedance 视频生成 |
-| `ark-tts` | [`openclaw-skills/ark-tts/`](openclaw-skills/ark-tts/) | 文本转语音 |
-| `ark-stt` | [`openclaw-skills/ark-stt/`](openclaw-skills/ark-stt/) | 语音转文字 |
-| `ark-seed-audio` | [`openclaw-skills/ark-seed-audio/`](openclaw-skills/ark-seed-audio/) | 音效、对白与场景音频生成 |
+| `ark-tts` | [`openclaw-skills/ark-tts/`](openclaw-skills/ark-tts/) | 普通话和英语语音合成 |
+| `ark-stt` | [`openclaw-skills/ark-stt/`](openclaw-skills/ark-stt/) | 普通话和英语转写 |
+| `ark-seed-audio` | [`openclaw-skills/ark-seed-audio/`](openclaw-skills/ark-seed-audio/) | Seed Audio 1.5 音频生成、音频分轨与中英视频翻配 |
 | `ark-vision` | [`openclaw-skills/ark-vision/`](openclaw-skills/ark-vision/) | 图片与视频理解 |
 
 ### 设计与演示（6）

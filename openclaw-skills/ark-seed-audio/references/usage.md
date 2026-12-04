@@ -1,57 +1,93 @@
-# Seed Audio 1.0 usage
+# Seed Audio 1.5
 
-Official model description: https://seed.bytedance.com/zh/blog/from-speech-to-audio-creation-introducing-the-seed-audio-1-0-audio-creation-model
+The script posts to `https://ark.cn-beijing.volces.com/api/v3/contents/generations` with `Authorization: Bearer $ARK_API_KEY`. The default model is `doubao-seed-audio-1-5-261128`. A request file can specify an existing Seed Audio 1.5 endpoint ID in `model`. The same request returns downloadable audio and optional video or subtitle URLs. [API reference](https://ark.volcengine.com/region:cn-beijing/docs/generate-audio-api)
 
-Official audio-generation HTTP API: https://docs.volcengine.com/docs/6561/2550782?lang=zh
+## Generate from text
 
-The model jointly generates speech, sound effects, and ambience. A prompt can request an isolated sound effect or an entire mixed scene. The endpoint is `POST https://openspeech.bytedance.com/api/v3/tts/create` with `X-Api-Key`; the model ID is `seed-audio-1.0`.
-
-## Dependencies and preset voice IDs
-
-- Runtime: `python3` and a Seed Audio-enabled Ark API key in `ARK_SEED_AUDIO_API_KEY`. The skill reads this variable exclusively and does not call Agent Plan. A login Bash shell loads an export in `$HOME/.bash_profile`; other agent processes must inherit the variable from their launcher environment.
-- Find a voice by its display name, scenario, or ID without an API key:
-
-  ```bash
-  python3 {baseDir}/scripts/seed_audio.py --list-voices 云舟
-  ```
-
-  The JSON result contains `name`, `id`, `scenario`, and `language`. Copy its exact `id` into `--voice`; repeat the option in character order. The bundled [preset-voices.json](preset-voices.json) mirrors the [Seed TTS 2.0 voice catalog](../../ark-tts/references/seed-tts-2.0-voices.md) used by `ark-tts`; its header links to the official voice list. The Ark protocol test checks that the two catalogs have identical IDs. The script rejects IDs absent from this catalog; choose a listed preset or surface the missing ID for a catalog refresh.
-- A catalog entry confirms that the ID is a documented TTS preset, not that this account can use it with Seed Audio. A successful generation call confirms protocol access. Listen to the audio to check whether the intended character voice was actually produced. The output JSON records `voices` in `@音频N` order. `ark-stt` performs recognition and has no voice selection.
-
-## Sound effect only
+Describe the sound effects, music, and timing. Include complete spoken lines in Mandarin or English. Pass plain text, or use `--prompt-file` for a script.
 
 ```bash
-python3 {baseDir}/scripts/seed_audio.py \
-  "8秒音效：空旷地下停车场，一串沉重脚步从远处逐渐靠近，短暂停顿后金属门猛地关上。无台词、无人声、无音乐。" \
-  --output "$HOME/Documents/agent-workspace/parking-sfx.mp3"
+python3 {baseDir}/scripts/seed_audio.py "室内一声清脆的铃响，尾音自然衰减，约 4 秒" --output ./bell.wav
+python3 {baseDir}/scripts/seed_audio.py --list-voices 云舟
+python3 {baseDir}/scripts/seed_audio.py --prompt-file ./dialogue.txt \
+  --voice zh_female_vv_uranus_bigtts --voice zh_male_m191_uranus_bigtts \
+  --include subtitles.srt --output ./dialogue.mp3
 ```
 
-## Multi-character scene
+Refer to the voices as `@音频1` and `@音频2` in the prompt. Each `--voice` becomes a reference audio item. The preset CLI catalog mirrors the TTS 2.0 catalog. A registered custom voice can be provided as `--voice file://<file-id>`. Register it through the Files API with `purpose=voice` and the Seed Audio 1.5 model ID, then use the active file ID. [Prompt guide](https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5-prompt-guide) · [Fixed voices](https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5#speaker-preset)
 
-Write a UTF-8 prompt file with the entire scene and exact dialogue. For example:
+A request file can also use text generation with `{"content":[{"type":"text","text":"生成一段约 5 秒的轻柔钢琴前奏"}]}`.
 
-```text
-约25秒的雨夜站台场景。细雨持续，脚步声从远处靠近，无音乐。对白清楚，环境声不要盖住对白。
-约4秒，女声参考@音频1，紧张地说：“你听见了吗？”
-约10秒，男声参考@音频2，低声说：“先别回头。”
+## Generate from media references
+
+Use one text item plus either one image, one video, up to six audio references, or one video plus up to six audio references. Use `reference_image`, `reference_video`, and `reference_audio` on their respective media entries. With a video-only reference, let the model choose the voice from the prompt and the video. Add a recording or preset only when requested. Audio references can be public URLs, supported audio data URIs, `speaker://<speaker-id>`, or `file://<file-id>`. Image references accept public URLs or supported image data URIs, with both dimensions between 300 and 6000 pixels. Video references accept public HTTP(S) URLs or authorized TOS URIs. [Reference combinations](https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5#omni-reference-to-audio) · [Input limits](https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5#input-material-limits)
+
+```json
+{
+  "content": [
+    {"type": "text", "text": "为画面生成轻柔配乐，用普通话朗读：你好，欢迎收听今天的简报。"},
+    {"type": "video_url", "video_url": {"url": "https://example.com/scene.mp4"}, "role": "reference_video"}
+  ],
+  "output_format": "mp3",
+  "include": ["video_url", "subtitles.jsonl"]
+}
 ```
+
+## Separate tracks
+
+Combine one instruction with one recording using `separate_audio`. The response contains up to six audio tracks, each with its own local file. [Separation examples](https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5#separate-audio)
+
+```json
+{
+  "content": [
+    {"type": "text", "text": "分别提取对白、背景音乐和音效。"},
+    {"type": "audio_url", "audio_url": {"url": "https://example.com/mix.wav"}, "role": "separate_audio"}
+  ],
+  "output_format": "wav"
+}
+```
+
+## Dub a video
+
+Use one video with role `dubbing_video`. Set `dubbing_config.target_language` to `zh` for Mandarin or `en` for English. Automatic translation uses Mandarin or English source speech and can use `dubbing_config.glossaries`. Both modes support `dialogue_enhancement`. [Dubbing modes](https://console.volcengine.com/ark/region:cn-beijing/docs/seed-audio-1-5#dubbing-video)
+
+```json
+{
+  "content": [
+    {"type": "video_url", "video_url": {"url": "https://example.com/source.mp4"}, "role": "dubbing_video"}
+  ],
+  "dubbing_config": {
+    "target_language": "zh",
+    "glossaries": [{"source": "ModelArk", "target": "ModelArk"}],
+    "dialogue_enhancement": "medium"
+  },
+  "output_format": "mp3",
+  "include": ["video_url", "subtitles.srt", "subtitles_source.srt"]
+}
+```
+
+Save any of the structured bodies as JSON and run:
 
 ```bash
-python3 {baseDir}/scripts/seed_audio.py --prompt-file ./scene.txt \
-  --voice zh_female_vv_uranus_bigtts \
-  --voice zh_male_m191_uranus_bigtts \
-  --output "$HOME/Documents/agent-workspace/station.mp3"
+python3 {baseDir}/scripts/seed_audio.py --request-file ./request.json --output-dir ./outputs
 ```
 
-Each `--voice` occupies one `@音频N` slot in the order given. For two or three voices, the prompt must name every corresponding `@音频N` (or `@AudioN`) label. A single voice may omit the label. This skill accepts preset voice IDs only; describe each role and delivery in the prompt as well.
+### Dub from an external SRT
 
-| Preset | Voice ID | Seed Audio trial |
-| --- | --- | --- |
-| Vivi 2.0 | `zh_female_vv_uranus_bigtts` | Succeeded in a two-character scene |
-| 云舟 2.0 | `zh_male_m191_uranus_bigtts` | Succeeded in a two-character scene |
+Set the same target language as the UTF-8 SRT. Omit `glossaries` for this mode. For a signed address, set it in the caller's environment and put only a reference such as `env:MY_SUBTITLE_URL` in the address file. The script resolves that variable without printing the address. Use `test -s` to check the address file, then pass it unopened. Inspect the saved input SRT for cue text and timing. A file containing a literal URL or a native `custom_subtitle` object is also accepted.
 
-## Output and options
+```bash
+python3 {baseDir}/scripts/seed_audio.py --request-file ./dub.json --format mp3 \
+  --subtitle-url-file ./subtitle.url --mute-outside-srt --output-dir ./outputs
+```
 
-The command defaults to MP3 at 48 kHz. `--format` accepts `mp3`, `wav`, `pcm`, or `ogg_opus`; `--sample-rate` accepts 8000, 16000, 24000, 32000, 44100, or 48000. It prints JSON with `success`, `model`, `local_path`, `subtitle_path`, `duration`, `original_duration`, `format`, `sample_rate`, `voices`, and `bytes`.
+Use `--mute-outside-srt` when the requested audio should be silent outside the input cues. It uses FFmpeg to silence the entire track, including background audio, in those gaps. It supports WAV, MP3, and Ogg Opus and also applies the timing to a returned video. The script keeps the service originals at `artifacts[].provider_local_path` and saves the input SRT as an artifact with channel `input`. The flag reads the original SRT over HTTP(S). Pass the local SRT copy after the flag for a TOS URI or when the copy is already available.
 
-`--prompt-file` keeps long scripts out of shell quoting. `--voice` can be repeated up to three times. `--timeout` sets the request timeout in seconds. Do not place the API key in the prompt, command line, or output files.
+For a strict SRT task, compare the delivered speech and its timing with the supplied cues. The provider soundtrack can contain extra speech when its SRT matches the input. Use the returned `artifacts` list for available subtitles. [External SRT contract](https://console.volcengine.com/ark/region:cn-beijing/docs/generate-audio-api)
+
+## Output and failures
+
+- `--format` and `--sample-rate` override the matching JSON settings. If neither the request nor `--format` sets a format, a recognized `--output` suffix selects it. The default is WAV at 44.1 kHz. Ogg Opus uses 48 kHz and the `.ogg` suffix. The JSON body also supports `audio_config` controls, `include`, and `watermark`. Use the original speed for synchronized video output. [Output settings](https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5#output-config)
+- The script stages the returned media before publishing it. With `--output-dir`, use the returned paths in the new run folder. With `--output`, optional video and subtitles go in an adjacent artifacts folder. Video and subtitle URL availability depends on the task and `include` values. [Response fields](https://ark.volcengine.com/region:cn-beijing/docs/generate-audio-api#响应参数)
+- Success JSON includes `model`, `task`, `request_id`, `format`, `sample_rate`, `local_path`, `artifacts`, and `usage`. Dubbing also reports `target_language`. A single audio track has a top-level `local_path`. Artifacts include the local path, byte count, and any returned track labels or subtitle channels.
+- The default timeout is 300 seconds, or 900 seconds for video dubbing. Use `--timeout` for jobs that need more time. Failures exit nonzero and include a provider request ID when available. [Dubbing time and limits](https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5#dubbing-video)
