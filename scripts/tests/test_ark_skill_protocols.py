@@ -611,6 +611,142 @@ class ArkSkillProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "does not accept Files API file_id"):
             IMAGE.normalize_image_input("file-reference")
 
+    def test_seedream_55_generation_payload_routes_by_backend(self) -> None:
+        references = ["https://example.com/subject.png", "https://example.com/style.jpg"]
+        for backend, model, dimensions in (
+            ("ark-agent-plan", "doubao-seedream-5.5", "2816x1584"),
+            ("ark-api", "doubao-seedream-5-5-261028", "3840x2160"),
+        ):
+            with self.subTest(backend=backend):
+                payload = IMAGE.build_payload(
+                    backend=backend,
+                    model="seedream-5.5",
+                    prompt="Use the first subject and the second style",
+                    images=references,
+                    aspect_ratio="1:1",
+                    resolution="2K",
+                    count=None,
+                    provider_size=dimensions,
+                    background="transparent",
+                )
+                self.assertEqual(payload, {
+                    "model": model,
+                    "prompt": "Use the first subject and the second style",
+                    "image": references,
+                    "size": dimensions,
+                    "background": "transparent",
+                    "output_format": "png",
+                    "response_format": "url",
+                    "watermark": False,
+                })
+
+    def test_seedream_55_validates_model_and_mode_specific_options(self) -> None:
+        for options, message in (
+            ({"provider_size": "3839x2161"}, "921600 to 8294400"),
+            ({"provider_size": "960x959"}, "921600 to 8294400"),
+            ({"provider_size": "0x960"}, "aspect ratio"),
+            ({"image_count": 11}, "at most 10 reference images"),
+            ({"background": "transparent", "output_format": "jpeg"}, "requires PNG"),
+            ({"layer_decomposition": True, "image_count": 1, "background": "opaque"}, "Background selection"),
+            ({"layer_decomposition": True, "image_count": 2}, "exactly one input image"),
+            ({"text_recognition": True}, "requires Seedream 5.5 layer decomposition"),
+            ({"web_search": True}, "does not support web search"),
+        ):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
+                IMAGE.validate_request("ark-api", "seedream-5.5", "2K", None, **options)
+        with self.assertRaisesRegex(ValueError, "1 to 1"):
+            IMAGE.validate_request("ark-api", "seedream-5.5", "2K", 2)
+        for count in (1, 101):
+            with self.subTest(count=count), self.assertRaisesRegex(ValueError, "2 to 100"):
+                IMAGE.validate_request(
+                    "ark-api", "seedream-5.5", "auto", count, layer_decomposition=True, image_count=1,
+                )
+        with self.assertRaisesRegex(ValueError, "not supported by backend"):
+            IMAGE.validate_request("ark-api", "doubao-seedream-5.5", "2K", None)
+        with self.assertRaisesRegex(ValueError, "not supported by backend"):
+            IMAGE.validate_request("ark-agent-plan", "doubao-seedream-5-5-261028", "2K", None)
+        with self.assertRaisesRegex(ValueError, "921600 to 4624220"):
+            IMAGE.validate_request("ark-agent-plan", "seedream-5.5", "2K", None, provider_size="3840x2160")
+        with self.assertRaisesRegex(ValueError, "requires Seedream 5.5"):
+            IMAGE.validate_request("ark-api", IMAGE.PRO_MODEL, "2K", 1, background="transparent")
+
+    def test_seedream_55_layers_save_base_png_layers_and_ocr(self) -> None:
+        jpeg = b"\xff\xd8\xff\xe0jpeg"
+        png = b"\x89PNG\r\n\x1a\npng"
+        layer_url = "https://example.com/layer.png"
+        metadata = {
+            "z_index": 1,
+            "bounding_box": {"absolute": [10, 20, 90, 50], "normalized": [10, 20, 90, 50]},
+            "name": "Title",
+            "description": "Green text",
+            "text_recognition": {"text": "SEEDREAM", "lines": [{"runs": [{"text": "SEEDREAM"}]}]},
+        }
+        response = SimpleNamespace(
+            status_code=200,
+            headers={"x-request-id": "layer-request"},
+            json=lambda: {"data": [
+                {"url": layer_url, "size": "80x30", "output_format": "png", **metadata},
+                {"b64_json": base64.b64encode(jpeg).decode("ascii"), "size": "1024x1024", "z_index": 0},
+            ]},
+        )
+        library = SimpleNamespace(post=None, get=None)
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "poster.jpg"
+            stdout = io.StringIO()
+            with patch.dict(os.environ, {
+                "ARK_API_KEY": "api-test-key", "ARK_AGENT_PLAN_API_KEY": "plan-test-key",
+            }, clear=True), patch.object(IMAGE, "require_requests", return_value=library), \
+                    patch.object(library, "post", return_value=response) as post, \
+                    patch.object(library, "get", return_value=SimpleNamespace(
+                        content=png, headers={"content-type": "image/png"}, raise_for_status=lambda: None,
+                    )) as get, redirect_stdout(stdout):
+                self.assertEqual(IMAGE.main([
+                    "--backend", "ark-api", "--model", "seedream-5.5",
+                    "--image", "https://example.com/source.png", "--layer-decomposition",
+                    "--max-images", "2", "--text-recognition", "--output-format", "jpeg", "--output", str(base),
+                ]), 0)
+
+            self.assertEqual(post.call_args.args[0], "https://ark.cn-beijing.volces.com/api/v3/images/generations")
+            self.assertEqual(post.call_args.kwargs["headers"]["Authorization"], "Bearer api-test-key")
+            self.assertEqual(post.call_args.kwargs["json"], {
+                "model": "doubao-seedream-5-5-261028",
+                "image": "https://example.com/source.png",
+                "size": "auto",
+                "layer_decomposition": True,
+                "layer_decomposition_options": {"max_images": 2, "text_recognition": True},
+                "output_format": "jpeg",
+                "response_format": "url",
+                "watermark": False,
+            })
+            get.assert_called_once_with(layer_url, timeout=IMAGE.REQUEST_TIMEOUT_SECONDS)
+            receipt = json.loads(stdout.getvalue())
+            self.assertEqual(receipt["request_id"], "layer-request")
+            self.assertEqual(receipt["count"], 2)
+            self.assertEqual(Path(receipt["local_path"]), base.resolve())
+            self.assertEqual(base.read_bytes(), jpeg)
+            layer = base.with_name("poster_2.png")
+            self.assertEqual(layer.read_bytes(), png)
+            self.assertEqual([image["output_format"] for image in receipt["images"]], ["jpeg", "png"])
+            self.assertEqual(receipt["images"][1]["text_recognition"], metadata["text_recognition"])
+            self.assertEqual(json.loads(Path(receipt["layers_path"]).read_text()), {"layers": [
+                {"path": "poster.jpg", "z_index": 0},
+                {"path": "poster_2.png", **metadata},
+            ]})
+
+    def test_seedream_55_layer_failure_preserves_existing_files(self) -> None:
+        first = {"z_index": 0, "b64_json": base64.b64encode(b"\x89PNG\r\n\x1a\nnew base").decode("ascii")}
+        second = {"z_index": 1, "url": "https://example.com/layer.png"}
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "poster.png"
+            base.write_bytes(b"prior result")
+            with self.assertRaisesRegex(RuntimeError, "layer indices"):
+                IMAGE.save_seedream_55_layers([first, {**second, "z_index": 2}], str(base), 2)
+            with patch.object(IMAGE, "save_url", side_effect=OSError("download failed")), \
+                    self.assertRaisesRegex(OSError, "download failed"):
+                IMAGE.save_seedream_55_layers([first, second], str(base), 2)
+            self.assertEqual(base.read_bytes(), b"prior result")
+            self.assertEqual(list(base.parent.iterdir()), [base])
+
     def test_video_settings_and_terminal_states_match_task_contract(self) -> None:
         settings = VIDEO.build_generation_settings(
             resolution="720p",

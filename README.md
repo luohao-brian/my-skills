@@ -96,7 +96,7 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 | `ark-search` | [`openclaw-skills/ark-search/`](openclaw-skills/ark-search/) | 网页和图片搜索 |
 | `ark-data-pro` | [`openclaw-skills/ark-data-pro/`](openclaw-skills/ark-data-pro/) | 金融、企业和学术专业数据查询 |
 | `ark-file` | [`openclaw-skills/ark-file/`](openclaw-skills/ark-file/) | 多模态文件上传、查询、等待和删除 |
-| `ark-image-gen` | [`openclaw-skills/ark-image-gen/`](openclaw-skills/ark-image-gen/) | Seedream 图片生成 |
+| `ark-image-gen` | [`openclaw-skills/ark-image-gen/`](openclaw-skills/ark-image-gen/) | Seedream 图片生成、5.5 原生透明图和图层拆分 |
 | `ark-video-gen` | [`openclaw-skills/ark-video-gen/`](openclaw-skills/ark-video-gen/) | Seedance 视频生成 |
 | `ark-tts` | [`openclaw-skills/ark-tts/`](openclaw-skills/ark-tts/) | 普通话和英语语音合成 |
 | `ark-stt` | [`openclaw-skills/ark-stt/`](openclaw-skills/ark-stt/) | 普通话和英语转写 |
