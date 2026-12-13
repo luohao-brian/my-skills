@@ -1,11 +1,11 @@
 {
   "schema_version": 1,
   "repository": "https://github.com/cathrynlavery/diagram-design.git",
-  "commit": "f6db0decea96de66b901331a0f79a8d4b147ebae",
+  "commit": "bf8074d0449c4a1a959053a9362a2de6feb064c2",
   "source_path": "skills/diagram-design",
   "skill_version": "2.6",
-  "package_version": "2.6.164",
+  "package_version": "2.6.245",
   "package_manifest": ".claude-plugin/plugin.json",
   "license_path": "LICENSE",
-  "synced_at": "2026-11-13"
+  "synced_at": "2026-12-13"
 }

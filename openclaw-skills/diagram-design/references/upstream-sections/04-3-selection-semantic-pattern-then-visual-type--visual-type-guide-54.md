@@ -1,8 +1,8 @@
 <!-- GENERATED FILE: do not edit. Source: ../../upstream/SKILL.md -->
 
-Source section: `Visual-type guide (50)`
+Source section: `Visual-type guide (54)`
 
-### Visual-type guide (50)
+### Visual-type guide (54)
 
 | If you're showing… | Use | Reference |
 |---|---|---|
@@ -15,6 +15,7 @@ Source section: `Visual-type guide (50)`
 | Entities + fields + relationships | **ER / data model** | [type-er.md](../../upstream/references/type-er.md) |
 | A short ordered method with numbered stages, icons, and brief explanations | **Steps** | [type-steps.md](../../upstream/references/type-steps.md) |
 | Events positioned in time | **Timeline** | [type-timeline.md](../../upstream/references/type-timeline.md) |
+| Branching models, release and hotfix flows, backports, rebase vs merge | **Git graph** | [type-git-graph.md](../../upstream/references/type-git-graph.md) |
 | Cross-functional process with handoffs | **Swimlane** | [type-swimlane.md](../../upstream/references/type-swimlane.md) |
 | Two-axis positioning / prioritization | **Quadrant** | [type-quadrant.md](../../upstream/references/type-quadrant.md) |
 | Multiple entities scored across 3–5 quantitative criteria | **Radar / Spider** | [type-radar.md](../../upstream/references/type-radar.md) |
@@ -56,6 +57,9 @@ Source section: `Visual-type guide (50)`
 | Source requirements, design elements, and tests linked by stable IDs, with gaps explicit | **Requirement traceability** | [type-requirement-traceability.md](../../upstream/references/type-requirement-traceability.md) |
 | Commands, resulting events, and read models across ordered stages | **Event modeling** | [type-event-modeling.md](../../upstream/references/type-event-modeling.md) |
 | One bounded whole counted in equal discrete units out of 100 | **Unit Grid** | [type-unit-grid.md](../../upstream/references/type-unit-grid.md) |
+| Task precedence, critical paths and total float from durations | **Schedule network** | [type-schedule-network.md](../../upstream/references/type-schedule-network.md) |
+| Fixed-width packet fields positioned and sized by bit offsets and lengths | **Packet structure** | [type-packet-structure.md](../../upstream/references/type-packet-structure.md) |
+| People and paperwork through an administrative procedure: handoffs, delays, inspections, filing (AFMAN 38-102 symbols) | **Procedure chart** | [type-procedure-chart.md](../../upstream/references/type-procedure-chart.md) |
 
 Rules of thumb:
 

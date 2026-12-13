@@ -350,7 +350,7 @@ authoring guidance in
 Run this manual smoke from the repository root after changing
 `shape_boolean_svg.py`, preset geometry, path conversion, or custom-geometry
 import/export. It uses only a gitignored `projects/_smoke_*` workspace and the
-inline-smoke convention from [`code-style.md`](https://github.com/hugohe3/ppt-master/blob/v6.10.0/docs/rules/code-style.md)
+inline-smoke convention from [`code-style.md`](https://github.com/hugohe3/ppt-master/blob/v6.11.0/docs/rules/code-style.md)
 §11; do not turn it into a test file or example deck.
 
 ```bash

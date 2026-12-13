@@ -3,8 +3,8 @@
   "upstream": {
     "repository": "https://github.com/hugohe3/ppt-master.git",
     "subtree": "skills/ppt-master",
-    "release": "v6.10.0",
-    "commit": "d8f704bc8c1552d53a8769b55d1eecd22c782042"
+    "release": "v6.11.0",
+    "commit": "f2f03da8f81bea8eec6ab680809fcf106cb20041"
   },
   "packaging_transforms": [
     "openclaw_frontmatter",
