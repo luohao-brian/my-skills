@@ -28,6 +28,10 @@ def stage(source, destination):
         if any(path.is_symlink() for path in target.rglob("*")):
             raise ValueError(f"Unexpected link inside {name}")
 
+    # Publish only the reviewed upstream template, never a local environment file.
+    template = Path(__file__).resolve().parents[1] / "openclaw-skills/ppt-master/.env.example"
+    shutil.copyfile(template, destination / "ppt-master/.env.example")
+
     # Upstream OfficeCLI only declares the executable in prose.
     header = destination / "officecli/SKILL.md"
     text = header.read_text(encoding="utf-8")
