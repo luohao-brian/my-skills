@@ -128,10 +128,11 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 
 ## 不在 62 个标准部署项中的组件
 
-仓库还保留两个独立组件，但它们不属于上面的默认 skill 集：
+以下组件按需使用，默认部署清单保持不变。
 
 | 组件 | 路径 | 说明 |
 | --- | --- | --- |
+| `product-demo-video` | [`openclaw-skills/product-demo-video/`](openclaw-skills/product-demo-video/) | 在配有 Recordly、Clipy Local、Ark TTS 和 HyperFrames 的制作机上生成产品演示视频 |
 | `volc-search` | [`openclaw-skills/volc-search/`](openclaw-skills/volc-search/) | 火山引擎 WebSearch 的独立实现 |
 | `hermes-ark-plugin` | [`hermes-plugins/hermes-ark-plugin/`](hermes-plugins/hermes-ark-plugin/) | Hermes Ark 多模态 provider 插件，不是 skill |
 | `agent-browser-clawdbot` | 无（历史 clawhub 安装，现已无自动安装来源） | agent-browser 封装 skill，保留在运行时目录 |

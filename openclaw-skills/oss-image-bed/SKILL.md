@@ -1,6 +1,6 @@
 ---
 name: oss-image-bed
-description: 上传文件到阿里云 OSS 或火山 TOS，生成临时链接并自动清理文件。需要给应用、模型或其他 agent 分享图片、HTML、文档时使用。
+description: 将单个本地文件上传到阿里云 OSS 或火山 TOS 并生成临时下载链接。适用于给应用、模型或其他智能体分享图片、HTML 或文档。对象由云端生命周期规则异步清理。
 metadata: {"openclaw":{"skillKey":"oss-image-bed","emoji":"☁️","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/oss-image-bed","requires":{"bins":["oss-image-bed"]}}}
 ---
 

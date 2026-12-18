@@ -47,13 +47,15 @@ metadata: {"openclaw":{"skillKey":"skill-name","emoji":"🔧"}}
 
 | 字段 | 要求 |
 | --- | --- |
-| `name` | 与 skill 目录名完全一致；使用小写字母、数字和连字符 |
-| `description` | 同时说明“做什么”和“什么时候使用”；保持单行 |
+| `name` | 与目录同名，1–64 个小写英文字母、数字或连字符，连字符只在词间且不连续 |
+| `description` | 第三人称说明能力和触发场景，单行 1–1024 字符，不含 XML 标签 |
 | `metadata` | 单行 JSON 对象，必须包含 `metadata.openclaw.skillKey` |
 | `metadata.openclaw.skillKey` | 与 `name` 和目录名完全一致，是部署、配置和 UI 的稳定标识 |
 | `homepage` | 可选；也可以只使用 `metadata.openclaw.homepage` |
 
 frontmatter 中不要保存密钥、endpoint 的私有值、用户名目录或机器专属路径。
+
+命名与描述参考 [Agent Skills 规范](https://agentskills.io/specification) 和 [Anthropic 编写指南](https://platform.claude.com/docs/en/agents-and-tools/agent-skills/best-practices)。新建名称优先用可检索的任务短语，避免保留词 `anthropic` 和 `claude`。英文可采用动名词。单行格式、`metadata.openclaw` 和 `skillKey` 属于本仓库的 OpenClaw 约定。
 
 ## 3. `metadata.openclaw`
 
@@ -123,6 +125,8 @@ python3 {baseDir}/scripts/tool.py --help
 
 每条规则只保留一个归属文件。其他文件通过链接引用，不复制命令、成功条件或失败语义。这样可以避免同一流程出现多个相互冲突的版本。
 
+入口正文建议控制在 500 行以内。把参考页直接从入口链接出来，每条链接注明适用条件。长参考页先给目录。为易出错的转换提供可执行脚本、校验与修复后重试路径。把文案、素材和剪辑判断留给具体任务。
+
 ## 7. 上游与本地版本
 
 本仓库区分两种交付方式：
@@ -156,6 +160,8 @@ python3 {baseDir}/scripts/tool.py --help
 
 ## 9. 验证合同
 
+先检查描述能否选对任务。用真实请求分别写出预期命中、相邻技能和应排除的情况，再运行典型流程和错误输入，按产物复核。描述语义与实际触发效果需要独立判断。
+
 仓库基础检查命令：
 
 ```bash
@@ -166,7 +172,8 @@ bash scripts/verify-repo.sh
 
 - 两个 skill 集合中的每个一级目录都包含 `SKILL.md`；
 - frontmatter 的 `name`、`description` 和 `metadata` 存在且为单行；
-- `name`、`skillKey` 与目录名一致；
+- `name`、`skillKey` 与目录名一致，名称满足长度和连字符限制；
+- `description` 的字符上限与 XML 标签检查；
 - `metadata` 和仓库内 JSON 可解析；
 - Python、JavaScript 和 Shell 文件语法正确；
 - `pyproject.toml` 与 `uv.lock` 一致。

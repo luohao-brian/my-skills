@@ -1,0 +1,19 @@
+---
+name: product-demo-video
+description: 把真实产品操作录屏制作成带解说、字幕和交互特写的产品演示视频。适用于录制软件功能、从 Recordly 或 Clipy AREC 设计分镜，或按火山引擎 V5.0 交付可编辑的 HyperFrames 工程与 MP4。
+metadata: {"openclaw":{"skillKey":"product-demo-video","emoji":"🎬","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/product-demo-video","os":["darwin"],"requires":{"bins":["ffmpeg","ffprobe","node","uv","swift","swiftc"],"anyBins":["python3","python"]},"install":[{"id":"python-deps","kind":"uv","package":"Pillow>=10"},{"id":"tts-http","kind":"uv","package":"requests>=2.32,<3"},{"id":"numeric","kind":"uv","package":"numpy>=1.26"},{"id":"signals","kind":"uv","package":"scipy>=1.11"},{"id":"loudness","kind":"uv","package":"pyloudnorm>=0.1.1"}]}}
+---
+
+# 制作产品演示视频
+
+先明确观众看完能做的决定。用一次有结果的操作证明它，再改变一个条件，展示决定如何变化。短片优先讲清一项价值。
+
+1. **定题**。写明产品及版本、受众、时长、交付渠道、可使用的数据。先写预期结果和反例。按[基础与品牌](references/v5-basics.md)选择首帧、安全区和片尾。将批准的素材放到工作区。
+2. **实录**。新录制或导入 Recordly 读[采集与转换](references/capture.md)。只用经授权的窗口。替换真实客户资料，保留原始文件。已有本流程验证过的 AREC 从下一步开始。
+3. **定镜**。按[界面与特写](references/v5-screen.md)选取画面。填写[项目配置](templates/project.example.json)，运行[事件与镜头计划](references/plan.md)的校验。以动作前后状态和实际结果修订脚本。模型发布、MG 或客户实拍另读[专项规范](references/v5-other.md)。
+4. **配音和制作**。按[声音与字幕](references/v5-audio.md)写短句。用[构建与交付](references/delivery.md)在项目外层运行构建。检查分镜、切点、手机缩图和露出的字段。失败时修正源配置，再构建。
+5. **验收**。逐项对比预期、实录、字幕、编码后成片。交付播放文件、可编辑工程和验证记录。说明输入是否模拟、服务是否真实、身份与授权范围、自动化环节和人工判断。只分享经审阅的成片与必要附件。
+
+先用 `python3 {baseDir}/scripts/demo.py --help` 确认命令。每个任务使用独立工作区。切勿把录屏、密钥、原始识别结果或品牌包写进技能目录。
+
+仅需配音时使用 ark-tts，仅需录制时使用 recordly 或 clipy。未录到成功状态时保留实际现象，重新取证或缩小结论。不得把合成 UI、点击坐标或模型生成的说明当作成功证据。

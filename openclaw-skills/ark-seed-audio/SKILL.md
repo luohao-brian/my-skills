@@ -1,7 +1,6 @@
 ---
 name: ark-seed-audio
-description: 使用方舟 Seed Audio 1.5 生成普通话或英语对白、音效和配乐，支持参考素材、音频分轨和中英视频翻配。
-homepage: https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-seed-audio
+description: 用方舟 Seed Audio 1.5 生成普通话或英语对白、音效和配乐。适用于按场景描述合成声音、参考素材创作、分离音轨或中英视频翻配。
 metadata: {"openclaw":{"skillKey":"ark-seed-audio","emoji":"🎧","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-seed-audio","primaryEnv":"ARK_API_KEY","requires":{"bins":["python3"],"env":["ARK_API_KEY"]}}}
 ---
 

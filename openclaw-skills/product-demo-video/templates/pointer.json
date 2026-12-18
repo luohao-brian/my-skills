@@ -1,0 +1,27 @@
+{
+ "cursorSize": 1.35,
+ "cursorClickBounce": 0.4,
+ "cursorClickEffectScale": 0.63,
+ "cursorClickEffectOpacity": 0.92,
+ "cursorSmoothing": 0.18,
+ "zoomMotionBlur": 0,
+ "cursorMotionBlur": 0,
+ "cursorSway": 0.06,
+ "cameraSpringDampingMultiplier": 1.2,
+ "padding": {
+  "linked": true,
+  "left": 0,
+  "right": 0,
+  "top": 0,
+  "bottom": 0
+ },
+ "aspectRatio": "original",
+ "borderRadius": 0,
+ "shadowIntensity": 0,
+ "cursorStyle": "figma",
+ "cursorClickEffectColor": "#4D7EFC",
+ "cursorClickEffect": "ripple",
+ "cursorClickEffectDurationMs": 460,
+ "showCursor": true,
+ "loopCursor": false
+}

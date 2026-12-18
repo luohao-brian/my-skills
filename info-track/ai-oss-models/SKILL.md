@@ -1,6 +1,6 @@
 ---
 name: ai-oss-models
-description: 追踪连续 7 天内 LLM/VLM、生图/视频、TTS/ASR、Decision、Music/音效及 VLA/机器人动作策略的开放模型，关联量化、低拒绝、蒸馏、本地部署及 ComfyUI 媒体工作流；另持续核验单卡本地训练组合。综合 Hugging Face 任务、热榜、模型卡和仓库变化生成中文报告。适用于开源模型周报、个人部署与开发选型及指定日期窗口追踪。
+description: 追踪连续 7 天的开放模型与量化、蒸馏和本地部署进展，生成中文报告。适用于开源模型周报、指定日期窗口追踪、单卡训练选型及 ComfyUI 工作流调研。
 metadata: {"openclaw":{"skillKey":"ai-oss-models","emoji":"🧩","homepage":"https://github.com/luohao-brian/my-skills/tree/main/info-track/ai-oss-models","requires":{"bins":["python3"]}}}
 ---
 

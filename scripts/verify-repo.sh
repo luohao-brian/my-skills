@@ -89,6 +89,13 @@ for path in skill_files:
     if fields.get("name") and fields["name"] != expected_name:
         report(path, f"name must match directory: expected {expected_name!r}")
 
+    name = fields.get("name", "")
+    if len(name) > 64 or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name):
+        report(path, "name must be 1-64 lowercase ASCII letters/digits with single internal hyphens")
+    description = fields.get("description", "")
+    if len(description) > 1024 or re.search(r"</?[A-Za-z][^>]*>", description):
+        report(path, "description must be at most 1024 characters without XML tags")
+
     metadata_text = fields.get("metadata")
     if metadata_text:
         try:

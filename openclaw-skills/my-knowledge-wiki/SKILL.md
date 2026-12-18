@@ -1,6 +1,6 @@
 ---
 name: my-knowledge-wiki
-description: 查询个人 Knowledge 服务中的文章、章节与跨领域知识结构，并生成带原文引用的学习说明。适用于解释概念、追溯基础依赖、查找已有课程或 Blog，以及回答个人知识库问题。
+description: 只读查询个人 Knowledge 服务的文章、章节和知识结构，生成带原文引用的说明。适用于查找个人知识库已有的课程或博客、根据库内资料解释概念与追溯先修知识。
 metadata: {"openclaw":{"skillKey":"my-knowledge-wiki","emoji":"🧭","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/my-knowledge-wiki","requires":{"anyBins":["python3","python"],"env":["MY_KNOWLEDGE_WIKI_API_URL","MY_KNOWLEDGE_WIKI_API_KEY"]},"primaryEnv":"MY_KNOWLEDGE_WIKI_API_KEY"}}
 ---
 

@@ -1,7 +1,6 @@
 ---
 name: volc-search
-description: 使用火山引擎融合信息搜索 API 检索网页和图片，适合查询最新信息、新闻动态、官网资料、限定站点内容，并整理带来源的搜索结果。
-homepage: https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/volc-search
+description: 用火山引擎融合信息搜索（WebSearch）检索网页和图片。适用于指定火山 AK/SK 鉴权的搜索、限定站点查询，或只需网页片段并希望跳过摘要生成时。
 metadata: {"openclaw":{"skillKey":"volc-search","emoji":"🔍","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/volc-search","requires":{"anyBins":["python3","python"],"env":["VOLCENGINE_ACCESS_KEY","VOLCENGINE_SECRET_KEY"]},"install":[{"id":"python-deps","kind":"uv","package":"requests>=2.32,<3"}]}}
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: guizang-ppt-skill
-description: 生成和迭代单文件 HTML 横向演示文稿，支持电子杂志风与瑞士国际主义风、演讲者视图、观众屏同步与讲稿备注，并提供版式契约、静态校验、视觉检查和安全组装脚本。当用户要制作网页 PPT、演讲 slides、杂志风或 Swiss Style deck，或要检查现有 guizang HTML deck 时使用。
+description: 制作、修改和检查单文件横向翻页 HTML 演示文稿，支持演讲者视图、观众屏同步和讲稿备注。适用于网页 PPT、电子杂志风或瑞士国际主义风（Swiss Style）幻灯片，以及现有 guizang 演示稿的检查。
 metadata: {"openclaw":{"skillKey":"guizang-ppt-skill","emoji":"📐","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/guizang-ppt-skill","requires":{"bins":["node"]}}}
 ---
 

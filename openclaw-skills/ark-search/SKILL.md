@@ -1,7 +1,6 @@
 ---
 name: ark-search
-description: 使用 Ark Agent Plan 搜索 API 检索网页和图片，适合查询最新信息、新闻动态、官网资料、限定站点内容，并整理带来源的搜索结果。
-homepage: https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-search
+description: 通过 Ark Agent Plan 检索网页和图片，返回带来源的结果。适用于用户指定方舟套餐搜索，或需要用 Agent Plan API Key 查新闻、官网及限定站点资料时。
 metadata: {"openclaw":{"skillKey":"ark-search","emoji":"🔎","homepage":"https://github.com/luohao-brian/my-skills/tree/main/openclaw-skills/ark-search","requires":{"anyBins":["python3","python"],"env":["ARK_AGENT_PLAN_API_KEY"]},"primaryEnv":"ARK_AGENT_PLAN_API_KEY","install":[{"id":"python-deps","kind":"uv","package":"requests>=2.32,<3"}]}}
 ---
 

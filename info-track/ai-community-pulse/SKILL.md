@@ -1,6 +1,6 @@
 ---
 name: ai-community-pulse
-description: 采集并综合 AI 模型与评测、AI Agent 与开发工具、AI 系统与本地推理、芯片与算力四类社区热点，使用固定 X 账号、Reddit 子版、Bluesky Custom Feed、HN/Lobsters/LessWrong 固定入口、中文社区频道和 Polymarket 市场生成中文日报。适用于社区与生态热点补充、每日 AI 社区简报、固定频道巡检；不采集官方公告、新闻媒体、GitHub、论文或模型仓库更新。
+description: 从固定社区频道和预测市场提炼模型评测、开发工具、本地推理与算力话题，生成中文日报。适用于追踪 AI 社区讨论、实际使用反馈和产品扩散信号。
 metadata: {"openclaw":{"skillKey":"ai-community-pulse","emoji":"🌐","homepage":"https://github.com/luohao-brian/my-skills/tree/main/info-track/ai-community-pulse","requires":{"bins":["python3","opencli"]},"install":[{"id":"opencli","kind":"node","package":"@jackwener/opencli","bins":["opencli"],"label":"Install OpenCLI"}]}}
 ---
 
