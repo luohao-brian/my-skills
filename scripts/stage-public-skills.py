@@ -5,7 +5,7 @@ import shutil
 from pathlib import Path
 
 EXTRA = {"agent-browser", "ark-cua", "reverse-engineer-anything",
-         "simready-ma-direct", "ui-ux-pro-max", "volc-search"}
+         "ui-ux-pro-max", "volc-search"}
 IGNORE = shutil.ignore_patterns(".git", ".env", ".env.*", "*.pem", "*.key", ".ssh",
                                 ".npmrc", ".netrc", ".DS_Store", ".venv", "node_modules",
                                 "__pycache__", "*.pyc", "*.pyo", ".pytest_cache", ".mypy_cache")
