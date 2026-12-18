@@ -169,7 +169,7 @@ def ensure_private(url):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="oss-image-bed", description=__doc__)
     sub = parser.add_subparsers(dest='command', required=True)
     sub.add_parser('setup-lifecycle', help='One-time setup on a bucket without existing lifecycle rules.')
     upload = sub.add_parser('upload', help='Upload one file and return a temporary GET URL.')
@@ -211,7 +211,7 @@ def main(argv=None):
         if isinstance(exc, ConfigError):
             error['message'] = str(exc)
         elif isinstance(exc, ImportError):
-            error['message'] = 'Install dependencies from requirements.txt in the executing Python environment.'
+            error['message'] = 'Check the virtual environment bound to oss-image-bed. See references/configuration.md.'
         else:
             code = getattr(exc, 'code', None)
             if code and re.fullmatch(r'[A-Za-z0-9_.-]{1,100}', str(code)):
