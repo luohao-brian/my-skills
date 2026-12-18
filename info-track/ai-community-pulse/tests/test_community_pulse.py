@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gzip
 import importlib.util
 import threading
 import time
@@ -21,6 +22,21 @@ class CommunityPulseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.registry = MODULE.load_json(MODULE.CHANNELS_PATH)
+
+    def test_json_requests_accept_gzip_and_read_both_encodings(self) -> None:
+        url = "https://gamma-api.polymarket.com/events?limit=200"
+        payload = b'[{"id":"123"}]'
+        for encoding in ("gzip", "GZip", ""):
+            with self.subTest(encoding=encoding), mock.patch.object(
+                MODULE.urllib.request, "build_opener"
+            ) as build:
+                opener = build.return_value
+                response = opener.open.return_value.__enter__.return_value
+                response.headers = {"Content-Encoding": encoding} if encoding else {}
+                response.read.return_value = gzip.compress(payload) if encoding else payload
+                self.assertEqual(MODULE.read_json_url(url, 5), [{"id": "123"}])
+                request = opener.open.call_args.args[0]
+                self.assertEqual(request.get_header("Accept-encoding"), "gzip")
 
     def test_linux_do_local_date_is_parsed_in_shanghai_timezone(self) -> None:
         parsed = MODULE.parse_date("8/16/2026, 9:34:53 PM")

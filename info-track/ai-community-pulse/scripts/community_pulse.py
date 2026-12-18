@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import email.utils
+import gzip
 import json
 import os
 import re
@@ -135,13 +136,16 @@ def remaining_timeout(deadline: float | None, default: float) -> float:
 
 
 def read_json_url(url: str, timeout: float) -> Any:
+    # Large Polymarket event pages require gzip. urllib leaves decoding to us.
     request = urllib.request.Request(
         url,
-        headers={"User-Agent": USER_AGENT, "Accept": "application/json"},
+        headers={"User-Agent": USER_AGENT, "Accept": "application/json", "Accept-Encoding": "gzip"},
     )
     opener = urllib.request.build_opener()
     with opener.open(request, timeout=timeout) as response:
         payload = response.read()
+        if response.headers.get("Content-Encoding", "").strip().lower() == "gzip":
+            payload = gzip.decompress(payload)
     if not payload:
         raise ValueError("empty response body")
     return json.loads(payload.decode("utf-8"))
