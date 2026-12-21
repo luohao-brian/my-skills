@@ -152,11 +152,16 @@ def run(command, issue=None, approval=None, session=None, request=None, title=No
     item = gh(f"issues/{issue}")
     require(item["number"] == issue and "pull_request" not in item, "unexpected issue")
     result = dict(issue=issue, title=item["title"], url=item["html_url"], state=item["state"], login=actor)
+    body_text = item.get("body") or ""
+    if body_text.startswith("<!-- harbor-benchmark:"):
+        labels = re.findall(r"(?m)^- 批次 `([a-zA-Z0-9][a-zA-Z0-9._-]{0,84})`，试次 `[a-zA-Z0-9._-]+`。?$", body_text)
+        require(len(labels) == 1, "Missing or ambiguous benchmark label")
+        result["benchmark"] = benchmark_binding(item, labels[0])
     if mode:
-        is_benchmark = (item.get("body") or "").startswith("<!-- harbor-benchmark:")
-        require(is_benchmark == (benchmark_label is not None), "Supply the matching --benchmark-label for benchmark Issues")
-        if is_benchmark:
-            case["benchmark"] = benchmark_binding(item, benchmark_label)
+        require(benchmark_label == (result.get("benchmark") or {}).get("label"),
+                "Supply the matching --benchmark-label for benchmark Issues")
+        if "benchmark" in result:
+            case["benchmark"] = result["benchmark"]
             case["id"] = "bench-" + fingerprint(case)[:16]
         base = gh("commits/main")["sha"]
         approval = find_record(issue, me, case, mode, base)

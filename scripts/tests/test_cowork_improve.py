@@ -142,6 +142,21 @@ class Submission(unittest.TestCase):
                 relay.run(command, issue=17, request="Check this issue")
             self.assertEqual(api.call_count, 2)
 
+    def test_status_discovers_the_unique_label_without_writing_or_dispatching(self):
+        me = dict(id=9, login="member", type="User")
+        item = dict(number=23, title="Benchmark", body="<!-- harbor-benchmark:" + "a"*64 + " -->\n"
+                    "- 批次 `tb-1`，试次 `task__abc`。\n", state="open", html_url="issue")
+        rows = {"@me": me, "collaborators/member/permission": dict(user=me, permission="write"),
+                "issues/23": item, "issues/23/comments?per_page=100": []}
+        with patch.object(relay, "MANAGED", False), patch.object(relay, "gh", side_effect=rows.__getitem__):
+            self.assertEqual(relay.run("status", issue=23)["benchmark"]["label"], "tb-1")
+            for label in (None, "other"):
+                with self.assertRaises(RuntimeError):
+                    relay.run("fix", issue=23, request="修复启动器问题", benchmark_label=label)
+            item["body"] += "- 批次 `tb-2`，试次 `task__abc`。"
+            with self.assertRaises(RuntimeError):
+                relay.run("status", issue=23)
+
     def test_benchmark_binding_checks_issue_evidence_and_scope(self):
         doc = dict(body="<!-- harbor-benchmark:" + "a"*64 + " -->\n- 批次 `tb-1`，试次 `task__abc`\n"
                         "附加独立回归 `terminal-foreground`。")
