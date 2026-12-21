@@ -26,7 +26,13 @@ def gh(path, body=None):
            "user" if path == "@me" else f"repos/{REPO}/{path}"]
     if body is not None:
         cmd.extend(["--method", "POST", "--input", "-"])
-    p = subprocess.run(cmd, input=json.dumps(body).encode() if body else b"", capture_output=True, timeout=35)
+    env = dict(os.environ, GH_PROMPT_DISABLED="1")
+    if MANAGED:
+        # Hermes uses a separate XDG_CONFIG_HOME. Pin the provisioned gh login, respecting
+        # explicit isolated GH_CONFIG_DIR (including an empty directory in denial tests).
+        env.setdefault("GH_CONFIG_DIR", "/root/.config/gh")
+        env.pop("GITHUB_PERSONAL_ACCESS_TOKEN", None)
+    p = subprocess.run(cmd, input=json.dumps(body).encode() if body else b"", capture_output=True, timeout=35, env=env)
     require(p.returncode == 0, "GitHub request failed. Check gh login and repository permission.")
     return json.loads(p.stdout)
 
@@ -41,8 +47,6 @@ def permitted(user):
 
 
 def run(command, issue=None, approval=None, session=None):
-    me = gh("@me")
-    actor = permitted(me)
     # A server login alone must not authorize requests from other chats.
     if MANAGED:
         hook = GATEWAY / "lib/host/cowork_feishu.py"
@@ -50,6 +54,8 @@ def run(command, issue=None, approval=None, session=None):
         require(active and (not session or session == active) and hook.is_file()
                 and subprocess.run([sys.executable, "-IB", hook, active], capture_output=True, timeout=10).returncode == 0,
                 "Current authorized Feishu DM required")
+    me = gh("@me")
+    actor = permitted(me)
     if command == "check":
         return {"repository": REPO, "login": actor, "allowed": True}
     require(type(issue) is int and issue > 0, "positive --issue required")
