@@ -130,7 +130,7 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 
 | Skill | 源码 | 用途 |
 | --- | --- | --- |
-| `cowork-improve` | [`openclaw-skills/cowork-improve/`](openclaw-skills/cowork-improve/) | 使用个人 gh 授权和 GitHub Actions 发起 Harbor 对比与修复。只安装到控制端和 Hermes，参评客户端不安装 |
+| `cowork-improve` | [`openclaw-skills/cowork-improve/`](openclaw-skills/cowork-improve/) | 通过个人 gh 身份查询工单、发现问题、提交修复和复验。只安装到控制端和 Hermes，参评客户端不安装 |
 
 ## 不在 63 个标准部署项中的组件
 
