@@ -48,7 +48,7 @@ class Ingress(unittest.TestCase):
              patch.object(subprocess, "run", side_effect=[subprocess.CompletedProcess([], 0),
                                                         subprocess.CompletedProcess([], 4)]) as run:
             with self.assertRaisesRegex(RuntimeError, "GitHub request failed"):
-                relay.run("dispatch", 1, 2, "current")
+                relay.run("submit", session="current", request="resolve this")
             self.assertEqual(run.call_count, 2)
             self.assertEqual(run.call_args.args[0], ["/usr/bin/gh", "api", "--hostname", "github.com", "user"])
 
@@ -58,8 +58,55 @@ class Ingress(unittest.TestCase):
              patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0)), \
              patch.object(relay, "gh", side_effect=[user, dict(user=user, permission="read")]) as gh:
             with self.assertRaisesRegex(RuntimeError, "write collaborator"):
-                relay.run("dispatch", 1, 2, "current")
+                relay.run("submit", session="current", request="resolve this")
             self.assertEqual(gh.call_count, 2)
+
+
+class Submission(unittest.TestCase):
+    def test_natural_request_binds_issue_and_is_idempotent(self):
+        user = dict(login="owner", id=22, type="User")
+        posts, issues, replies, refs = [], [], [], []
+
+        def api(path, data=None):
+            if data is not None:
+                posts.append(path)
+                if path == "issues":
+                    issues.append(dict(number=17, html_url="link", state="open", locked=False, user=user, **data))
+                    return issues[0]
+                if path == "issues/17/comments":
+                    replies.append(dict(id=8, user=user, issue_url=f"https://api.github.com/repos/{relay.REPO}/issues/17",
+                                        created_at=1, updated_at=1, **data))
+                    return replies[0]
+                if path == "git/refs":
+                    refs.append(data)
+                    return {"object": data}
+                self.fail(path)
+            if path.startswith("issues?"):
+                return issues
+            if path.startswith("git/matching-refs"):
+                return refs
+            return {"@me": user, "issues/17": issues and issues[0], "issues/17/comments?per_page=100": replies,
+                    "issues/comments/8": replies and replies[0], "commits/main": {"sha": "f"*40},
+                    "collaborators/owner/permission": dict(user=user, permission="write")}[path]
+
+        with patch.object(relay, "MANAGED", False), patch.object(relay, "gh", side_effect=api), \
+             patch.object(relay, "runs", return_value=[]):
+            for created in (True, False):
+                result = relay.run("submit", request="修复分组后无法保留名称的问题")
+                self.assertEqual((result["issue"], result["approval"], result["mode"], result["created"]),
+                                 (17, 8, "resolve", created))
+            self.assertEqual(posts, ["issues", "issues/17/comments", "git/refs"])
+            self.assertIn('"kind": "request"', replies[0]["body"])
+            issues[0]["title"] = "changed"
+            with self.assertRaisesRegex(RuntimeError, "expired"):
+                relay.run("dispatch", 17, 8)
+
+    def test_invalid_input_never_creates_issue(self):
+        with patch.object(relay, "gh") as gh:
+            for request in ["", "abc", "a"*1801, "my token=secret", "<!-- note -->"]:
+                with self.assertRaises(RuntimeError):
+                    relay.new_request({}, request, None, None)
+            gh.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""GitHub-only relay. This client cannot approve cases or supply model instructions."""
+"""Submit a bounded, authenticated request. Harbor generates and verifies the Case."""
 import argparse
 import hashlib
 import json
@@ -70,7 +70,48 @@ def runs(branch, sha=None):
             and r["event"] == "push" and r["path"] == ".github/workflows/harness-ci.yml"]
 
 
-def run(command, issue=None, approval=None, session=None):
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True,
+                                     separators=(",", ":")).encode()).hexdigest()
+
+
+def new_request(me, request, title, number):
+    request = (request or "").strip()
+    title = (title or request.split("\n", 1)[0][:80]).strip()
+    require(5 <= len(request) <= 1800 and 4 <= len(title) <= 120 and "\n" not in title
+            and not re.search(r"```|<!--|[\x00-\x08\x0b-\x1f]|gh[pousr]_|github_pat_|sk-[A-Za-z0-9]{12}|"
+                              r"(?i:bearer\s+\S+|(?:password|token|api[_-]?key)\s*[:=])", title + request),
+            "Provide a short plain-text description without credentials or embedded markup")
+    key = fingerprint([REPO, me["id"], number, request])
+    marker = f"<!-- cowork-request:{key} -->"
+    if number is None:
+        page = gh(f"issues?state=all&creator={me['login']}&sort=created&direction=desc&per_page=100")
+        matches = [x for x in page if "pull_request" not in x and x["user"]["id"] == me["id"]
+                   and (x["body"] or "").startswith(marker)]
+        require(len(matches) <= 1, "Ambiguous request")
+        item = matches[0] if matches else gh("issues", dict(title=title, body=marker + "\n\n" + request))
+        require(item["user"]["id"] == me["id"] and item["body"] == marker + "\n\n" + request,
+                "Created issue content changed")
+        number = item["number"]
+        title = item["title"]
+    case = dict(id="request-" + key[:16], kind="request", title=title, description=request)
+    return number, case
+
+
+def find_record(issue, me, case=None):
+    replies = gh(f"issues/{issue}/comments?per_page=100")
+    require(len(replies) < 100, "Cannot determine latest request safely")
+    for c in reversed(replies):
+        body = c["body"]
+        if c["user"]["id"] != me["id"] or not body.startswith(PREFIX) or not body.endswith("\n```"):
+            continue
+        doc = json.loads(body[len(PREFIX):-4])
+        if case is None or doc.get("case", {}).get("id") == case["id"]:
+            require(case is None or doc["case"] == case, "Request changed")
+            return c["id"]
+
+
+def run(command, issue=None, approval=None, session=None, request=None, title=None):
     # A server login alone must not authorize requests from other chats.
     if MANAGED:
         hook = GATEWAY / "lib/host/cowork_feishu.py"
@@ -82,12 +123,29 @@ def run(command, issue=None, approval=None, session=None):
     actor = permitted(me)
     if command == "check":
         return {"repository": REPO, "login": actor, "allowed": True}
+    if command == "submit":
+        require(approval is None and (issue is None or type(issue) is int and issue > 0),
+                "submit requires a request and an optional Issue number")
+        issue, case = new_request(me, request, title, issue)
     require(type(issue) is int and issue > 0, "positive --issue required")
     item = gh(f"issues/{issue}")
     require(item["number"] == issue and "pull_request" not in item, "unexpected issue")
     result = dict(issue=issue, title=item["title"], url=item["html_url"], state=item["state"], login=actor)
-    if command == "status" and approval is None:
-        return result
+    if command == "submit":
+        approval = find_record(issue, me, case)
+        if not approval:
+            require(item["state"] == "open" and not item["locked"], "Open issue required")
+            doc = dict(case=case, issue=issue, mode="resolve", version=1, base=gh("commits/main")["sha"],
+                       issue_hash=fingerprint([issue, item["title"], item["body"]]))
+            body = PREFIX + json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n```"
+            saved = gh(f"issues/{issue}/comments", {"body": body})
+            require(saved["body"] == body and saved["user"]["id"] == me["id"], "Request readback mismatch")
+            approval = saved["id"]
+        command = "dispatch"
+    elif command == "status" and approval is None:
+        approval = find_record(issue, me)
+        if not approval:
+            return result
     require(type(approval) is int and approval > 0, "positive --approval required")
     reply = gh(f"issues/comments/{approval}")
     require(reply["id"] == approval and reply["issue_url"] == f"https://api.github.com/repos/{REPO}/issues/{issue}"
@@ -136,13 +194,15 @@ def run(command, issue=None, approval=None, session=None):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("command", choices=("check", "dispatch", "status"))
+    p.add_argument("command", choices=("check", "submit", "dispatch", "status"))
+    p.add_argument("--request")
+    p.add_argument("--title")
     p.add_argument("--issue", type=int)
     p.add_argument("--approval", type=int)
     p.add_argument("--session", help="Current Hermes session ID on a managed Feishu gateway")
     args = p.parse_args()
     try:
-        print(json.dumps(run(**vars(args))))
+        print(json.dumps(run(**vars(args)), ensure_ascii=False))
     except (RuntimeError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
         sys.exit(str(exc) if isinstance(exc, RuntimeError) else "Cannot verify GitHub identity or request")
 
