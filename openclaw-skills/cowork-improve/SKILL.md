@@ -1,6 +1,6 @@
 ---
 name: cowork-improve
-description: 从飞书私聊的自然语言直接提交 Cowork 问题，自动生成 Case，触发 Harbor 多客户端对比修复，查询 PR、115 CI/CD、原用例 Web 复验和关单进度。用于 my-cowork 的产品缺陷和需求。
+description: 从飞书私聊的自然语言直接提交 Cowork 问题，自动生成 Case，触发 Harbor 使用 Codex 修复或多客户端比较，查询 PR、115 CI/CD、原用例 Web 复验和关单进度。用于 my-cowork 的产品缺陷和需求。
 metadata: {"openclaw":{"skillKey":"cowork-improve","emoji":"🧪","requires":{"bins":["gh","python3"]}}}
 ---
 
@@ -18,6 +18,8 @@ metadata: {"openclaw":{"skillKey":"cowork-improve","emoji":"🧪","requires":{"b
 
 ## 验收
 
-脚本记录发起人的修复意图、Issue 内容摘要和 main 提交，发起 Harness CI。Harbor 在 115 生成受限的可执行用例，基于原代码核对期望和保留行为，核实修前失败和正常对照，再用四个客户端对比、选取修复、自动 PR 和合入。无法生成可安全复验的用例时保持工单打开，说明缺少的条件。不要声称所有自然语言需求均可自动验收。
+脚本记录发起人的修复意图、Issue 内容摘要和 main 提交，发起 Harness CI。Harbor 在 115 生成受限的可执行用例，基于原代码核对期望和保留行为，核实修前失败和正常对照，再生成修复、自动创建 PR 和合入。无法生成可安全复验的用例时保持工单打开，说明缺少的条件。不要声称所有自然语言需求均可自动验收。
+
+`fix` 和 `resolve` 优先使用 Codex 修复。只有 CLI 调用失败、超时或补丁未通过用例时，Harbor 才依次尝试 Claude Code 和 OpenCode，两者使用 Kimi K3.1 Pro。按报告说明实际调用和入选的客户端。不要为补齐四端记录重复派发。权限、证据、独立审查或 CI 失败时报告阻塞原因。明确的 `compare` 请求才执行 Cowork、Codex、Claude Code、OpenCode 四端对比。
 
 查询结果中的 `runs` 是入口和候选运行，`pulls` 是关联 PR，`main_runs` 按合并提交筛选发布，`reports` 指向 Harbor 原题报告。区分已提交、候选通过、发布成功、原题复验和关单，仅报告已核实的状态与链接。固定系统验收通过后仍要等原题在 115 Web 通过。
