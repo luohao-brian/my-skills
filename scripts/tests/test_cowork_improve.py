@@ -142,6 +142,17 @@ class Submission(unittest.TestCase):
                 relay.run(command, issue=17, request="Check this issue")
             self.assertEqual(api.call_count, 2)
 
+    def test_benchmark_binding_checks_issue_evidence_and_scope(self):
+        doc = dict(body="<!-- harbor-benchmark:" + "a"*64 + " -->\n- 批次 `tb-1`，试次 `task__abc`\n"
+                        "附加独立回归 `terminal-foreground`。")
+        self.assertEqual(relay.benchmark_binding(doc, "tb-1"),
+                         dict(label="tb-1", evidence="a"*64, regression="terminal-foreground"))
+        for label in ("tb-2", "../tb-1", "tb-1; echo"):
+            with self.assertRaises(RuntimeError):
+                relay.benchmark_binding(doc, label)
+        with self.assertRaises(RuntimeError):
+            relay.benchmark_binding(dict(body="untrusted"), "tb-1")
+
     def test_existing_issue_does_not_recreate_or_publish_a_closing_title(self):
         with patch.object(relay, "gh") as gh:
             number, case = relay.new_request(dict(id=8), "请直接修复 Issue #19 的显示错误", None, 19)

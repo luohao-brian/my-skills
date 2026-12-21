@@ -120,7 +120,16 @@ def find_record(issue, me, case=None, mode=None, base=None):
             return c["id"]
 
 
-def run(command, issue=None, approval=None, session=None, request=None, title=None):
+def benchmark_binding(item, label):
+    body = item.get("body") or ""
+    match = re.match(r"^<!-- harbor-benchmark:([0-9a-f]{64}) -->\n", body)
+    require(match and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,84}", label or "")
+            and f"- 批次 `{label}`，试次 " in body, "Benchmark label and Issue evidence must match")
+    extra = "terminal-foreground" if "\n附加独立回归 `terminal-foreground`。" in body else None
+    return dict(label=label, evidence=match[1], regression=extra)
+
+
+def run(command, issue=None, approval=None, session=None, request=None, title=None, benchmark_label=None):
     # A server login alone must not authorize requests from other chats.
     if MANAGED:
         hook = GATEWAY / "lib/host/cowork_feishu.py"
@@ -130,6 +139,8 @@ def run(command, issue=None, approval=None, session=None, request=None, title=No
                 "Current authorized Feishu DM required")
     me = gh("@me")
     actor = permitted(me)
+    require(benchmark_label is None or (command in ("verify", "fix", "submit") and issue is not None),
+            "Benchmark replay requires an existing Issue and an explicit action")
     if command == "check":
         return {"repository": REPO, "login": actor, "allowed": True}
     mode = {"submit": "resolve", "verify": "verify", "fix": "fix"}.get(command)
@@ -142,6 +153,11 @@ def run(command, issue=None, approval=None, session=None, request=None, title=No
     require(item["number"] == issue and "pull_request" not in item, "unexpected issue")
     result = dict(issue=issue, title=item["title"], url=item["html_url"], state=item["state"], login=actor)
     if mode:
+        is_benchmark = (item.get("body") or "").startswith("<!-- harbor-benchmark:")
+        require(is_benchmark == (benchmark_label is not None), "Supply the matching --benchmark-label for benchmark Issues")
+        if is_benchmark:
+            case["benchmark"] = benchmark_binding(item, benchmark_label)
+            case["id"] = "bench-" + fingerprint(case)[:16]
         base = gh("commits/main")["sha"]
         approval = find_record(issue, me, case, mode, base)
         if not approval:
@@ -212,6 +228,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument("command", choices=("check", "submit", "verify", "fix", "dispatch", "status"))
     p.add_argument("--request")
+    p.add_argument("--benchmark-label", help="Original verified Harbor job label for a benchmark Issue")
     p.add_argument("--title")
     p.add_argument("--issue", type=int)
     p.add_argument("--approval", type=int)
