@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import subprocess
 import sys
 
@@ -19,20 +20,29 @@ def require(ok, message):
         raise RuntimeError(message)
 
 
+def github_env():
+    env = dict(os.environ, GH_PROMPT_DISABLED="1")
+    if MANAGED:
+        env.pop("GITHUB_PERSONAL_ACCESS_TOKEN", None)
+        # Explicit isolation always wins, including an intentionally empty GH_CONFIG_DIR.
+        if not any(k in env for k in ("GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN")):
+            config = GATEWAY / "env"
+            require(config.is_file() and not config.is_symlink() and config.stat().st_uid == 0
+                    and not config.stat().st_mode & 0o077, "Insecure managed GitHub configuration")
+            values = [shlex.split(line.partition("=")[2]) for line in config.read_text().splitlines()
+                      if line.startswith("export GITHUB_PERSONAL_ACCESS_TOKEN=")]
+            require(len(values) == 1 and len(values[0]) == 1 and values[0][0], "Missing managed GitHub login")
+            env["GH_TOKEN"] = values[0][0]
+    return env
+
+
 def gh(path, body=None):
-    # The server-wide /usr/local/bin/gh injects a central token even for an empty GH_CONFIG_DIR.
-    # Never fall back to that identity. Use the real CLI with its explicit login on the gateway.
     cmd = ["/usr/bin/gh" if MANAGED else "gh", "api", "--hostname", "github.com",
            "user" if path == "@me" else f"repos/{REPO}/{path}"]
     if body is not None:
         cmd.extend(["--method", "POST", "--input", "-"])
-    env = dict(os.environ, GH_PROMPT_DISABLED="1")
-    if MANAGED:
-        # Hermes uses a separate XDG_CONFIG_HOME. Pin the provisioned gh login, respecting
-        # explicit isolated GH_CONFIG_DIR (including an empty directory in denial tests).
-        env.setdefault("GH_CONFIG_DIR", "/root/.config/gh")
-        env.pop("GITHUB_PERSONAL_ACCESS_TOKEN", None)
-    p = subprocess.run(cmd, input=json.dumps(body).encode() if body else b"", capture_output=True, timeout=35, env=env)
+    p = subprocess.run(cmd, input=json.dumps(body).encode() if body else b"", capture_output=True,
+                       timeout=35, env=github_env())
     require(p.returncode == 0, "GitHub request failed. Check gh login and repository permission.")
     return json.loads(p.stdout)
 
