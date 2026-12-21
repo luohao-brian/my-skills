@@ -2,12 +2,12 @@
 
 这里放自维护的 skill、Hermes 插件，以及当前使用的上游 skill 清单。
 
-当前环境共使用 **62 个 skill**：
+当前环境共使用 **63 个 skill**：
 
 | 来源 | 数量 | 维护方式 |
 | --- | ---: | --- |
 | 直接使用上游 | 41 | 随对应 CLI 或从上游仓库安装，本仓库不保存副本或锁定版本 |
-| 本地维护版本 | 21 | 交付源码位于本仓库，由本仓库校验和发布 |
+| 本地维护版本 | 22 | 交付源码位于本仓库，由本仓库校验和发布 |
 
 分类以实际交付的 skill 为准。入口、运行时适配、服务提供方、文档或资源有本地改动，就列入“本地维护版本”；直接安装上游发布包的 skill 列入“直接使用上游”。直接使用上游时跟随安装来源的更新，不在本仓库记录固定 tag、commit 或复制一份源码。
 
@@ -76,7 +76,7 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 - [`al-site`](https://github.com/2B-AL/al-site-skill)
 - [`al-sandbox`](https://github.com/2B-AL/al-sandbox-skill)
 
-## 本地维护的 skill（21）
+## 本地维护的 skill（22）
 
 以下目录是部署输入。功能、依赖声明、运行时适配和验证规则都随本仓库版本发布。
 
@@ -126,7 +126,13 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 | --- | --- | --- |
 | `oss-image-bed` | [`openclaw-skills/oss-image-bed/`](openclaw-skills/oss-image-bed/) | 上传文件到阿里云 OSS 或火山 TOS，生成临时链接并自动清理 |
 
-## 不在 62 个标准部署项中的组件
+### Cowork 改进（1）
+
+| Skill | 源码 | 用途 |
+| --- | --- | --- |
+| `cowork-improve` | [`openclaw-skills/cowork-improve/`](openclaw-skills/cowork-improve/) | 使用个人 gh 授权和 GitHub Actions 发起 Harbor 对比与修复。只安装到控制端和 Hermes，参评客户端不安装 |
+
+## 不在 63 个标准部署项中的组件
 
 以下组件按需使用，默认部署清单保持不变。
 
@@ -139,7 +145,7 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 
 ### 公共技能发布
 
-从已安装并核对过的公共目录运行 `python3 -B scripts/stage-public-skills.py <新目录>`。脚本按上述 62 项及 5 个扩展项生成独立目录，扩展项为 agent-browser、ark-cua、reverse-engineer-anything、ui-ux-pro-max 和 volc-search。OfficeCLI 在发布时补齐命令依赖。发布前核对文件和依赖，保持源目录与目标端的 OfficeCLI 声明一致。
+从已安装并核对过的公共目录运行 `python3 -B scripts/stage-public-skills.py <新目录>`。脚本排除控制端 cowork-improve，按其余 62 项及 5 个扩展项生成独立目录，扩展项为 agent-browser、ark-cua、reverse-engineer-anything、ui-ux-pro-max 和 volc-search。OfficeCLI 在发布时补齐命令依赖。发布前核对文件和依赖，保持源目录与目标端的 OfficeCLI 声明一致。
 
 每个宿主账号通过 `~/.agents/skills` 只读访问同一份发布目录。保留目标机自己的环境配置，单独安装所需 CLI。方舟管理工具和桌面应用技能留在本机。Claude 的账户缓存独立管理。
 

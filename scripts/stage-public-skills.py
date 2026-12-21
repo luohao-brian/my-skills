@@ -15,6 +15,7 @@ def stage(source, destination):
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     standard = readme.split("## 不在 ", 1)[0]
     names = set(re.findall(r"^(?:- \[?|\| )`([a-z0-9-]+)`", standard, re.M))
+    names.remove("cowork-improve")  # Control plane only, never an evaluation tool.
     if len(names) != 62 or names & EXTRA:
         raise ValueError("Review the public skill list after a standard inventory change")
     names.update(EXTRA)
