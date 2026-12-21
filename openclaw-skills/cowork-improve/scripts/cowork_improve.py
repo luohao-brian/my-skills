@@ -25,7 +25,9 @@ def github_env():
     if MANAGED:
         env.pop("GITHUB_PERSONAL_ACCESS_TOKEN", None)
         # Explicit isolation always wins, including an intentionally empty GH_CONFIG_DIR.
-        if not any(k in env for k in ("GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN")):
+        explicit = [env[k] for k in ("GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN") if k in env]
+        require(all(v.strip() for v in explicit), "Empty GitHub login override")
+        if not explicit:
             config = GATEWAY / "env"
             require(config.is_file() and not config.is_symlink() and config.stat().st_uid == 0
                     and not config.stat().st_mode & 0o077, "Insecure managed GitHub configuration")
