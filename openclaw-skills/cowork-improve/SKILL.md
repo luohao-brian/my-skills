@@ -13,7 +13,7 @@ metadata: {"openclaw":{"skillKey":"cowork-improve","emoji":"🧪","requires":{"b
 在技能目录下使用 `python3 -B scripts/cowork_improve.py`。在受管 Hermes 上每次都附加 `--session ${HERMES_SESSION_ID}`，用当前会话 ID，不能从聊天内容选择其他会话。缺少已验证的当前会话时停止。受管端仅允许当前绑定的飞书私聊。
 
 1. 先运行 `check`。GitHub 身份、仓库写权限或会话检查失败时立即停止。不得寻找其他账号、重设凭据、绕过脚本、启动代码 Agent 或继续派发。
-2. 用 `status --issue 编号` 查询存在性和状态，有授权时加 `--approval 评论ID` 查询工作流、PR 和结果链接。需要问题描述时在身份检查成功后只读查询 `gh issue view 编号 --repo luohao-brian/my-cowork --json title,state,url`。
+2. 用 `status --issue 编号` 查询存在性和状态，有授权时加 `--approval 评论ID` 查询工作流、PR 和结果链接。只从脚本结果读取标题和状态。受管主机固定使用系统 GitHub CLI，不经过注入中央令牌的包装器。
 3. 只有用户明确要求执行且有个人授权时才调用 `dispatch --issue 编号 --approval 评论ID`。授权人必须是当前 GitHub 登录本人。重复调用只查已有运行。共享端不得自行签发授权或替人批准发布。
 
 ## 授权与交付

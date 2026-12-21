@@ -10,6 +10,8 @@ import sys
 
 REPO = "luohao-brian/my-cowork"
 PREFIX = "Cowork Improve v1\n\n```json\n"
+GATEWAY = Path("/root/.codex-claw-admin")
+MANAGED = sys.platform == "linux" and os.geteuid() == 0 and GATEWAY.is_dir()
 
 
 def require(ok, message):
@@ -18,7 +20,10 @@ def require(ok, message):
 
 
 def gh(path, body=None):
-    cmd = ["gh", "api", "--hostname", "github.com", "user" if path == "@me" else f"repos/{REPO}/{path}"]
+    # The server-wide /usr/local/bin/gh injects a central token even for an empty GH_CONFIG_DIR.
+    # Never fall back to that identity. Use the real CLI with its explicit login on the gateway.
+    cmd = ["/usr/bin/gh" if MANAGED else "gh", "api", "--hostname", "github.com",
+           "user" if path == "@me" else f"repos/{REPO}/{path}"]
     if body is not None:
         cmd.extend(["--method", "POST", "--input", "-"])
     p = subprocess.run(cmd, input=json.dumps(body).encode() if body else b"", capture_output=True, timeout=35)
@@ -39,9 +44,8 @@ def run(command, issue=None, approval=None, session=None):
     me = gh("@me")
     actor = permitted(me)
     # A server login alone must not authorize requests from other chats.
-    root = Path.home() / ".codex-claw-admin"
-    if (root / "env").exists() and (Path.home() / ".hermes").is_dir():
-        hook = root / "lib/host/cowork_feishu.py"
+    if MANAGED:
+        hook = GATEWAY / "lib/host/cowork_feishu.py"
         active = os.getenv("HERMES_SESSION_ID") or session
         require(active and (not session or session == active) and hook.is_file()
                 and subprocess.run([sys.executable, "-IB", hook, active], capture_output=True, timeout=10).returncode == 0,
@@ -51,7 +55,7 @@ def run(command, issue=None, approval=None, session=None):
     require(type(issue) is int and issue > 0, "positive --issue required")
     item = gh(f"issues/{issue}")
     require(item["number"] == issue and "pull_request" not in item, "unexpected issue")
-    result = dict(issue=issue, url=item["html_url"], state=item["state"], login=actor)
+    result = dict(issue=issue, title=item["title"], url=item["html_url"], state=item["state"], login=actor)
     if command == "status" and approval is None:
         return result
     require(type(approval) is int and approval > 0, "positive --approval required")
