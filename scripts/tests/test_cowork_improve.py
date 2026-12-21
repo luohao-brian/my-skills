@@ -101,6 +101,47 @@ class Submission(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "expired"):
                 relay.run("dispatch", 17, 8)
 
+    def test_verify_and_candidate_do_not_reuse_or_escalate_one_another(self):
+        me = dict(id=9, login="member", type="User")
+        item = dict(number=23, title="Existing issue", body="body", state="open", locked=False, html_url="issue")
+        replies, refs = [], []
+
+        def api(path, data=None):
+            if path == "issues/23/comments":
+                replies.append(dict(id=len(replies)+1, body=data["body"], updated_at=1, created_at=1,
+                                    user=me, issue_url=f"https://api.github.com/repos/{relay.REPO}/issues/23"))
+                return replies[-1]
+            if path == "git/refs":
+                refs.append(data)
+                return dict(object=data)
+            if path.startswith("git/matching-refs/"):
+                return refs
+            if path.startswith("issues/comments/"):
+                return replies[int(path.split("/")[-1])-1]
+            return {"@me": me, "issues/23": item, "commits/main": dict(sha="a"*40),
+                    "issues/23/comments?per_page=100": replies,
+                    "collaborators/member/permission": dict(user=me, permission="write")}[path]
+
+        with patch.object(relay, "MANAGED", False), patch.object(relay, "gh", side_effect=api), \
+                patch.object(relay, "runs", return_value=[]):
+            for command, approval in (("verify", 1), ("fix", 2), ("verify", 1), ("fix", 2), ("submit", 3)):
+                result = relay.run(command, issue=23, request="Check existing issue")
+                self.assertEqual((result["mode"], result["approval"]),
+                                 ("resolve" if command == "submit" else command, approval))
+            self.assertEqual(len(refs), 3)
+            self.assertEqual(len(replies), 3)
+            for command in ("verify", "fix"):
+                with self.assertRaises(RuntimeError):
+                    relay.run(command, request="Missing issue")
+
+    def test_denied_actor_never_dispatches_a_verification_or_repair(self):
+        user = dict(id=9, login="member", type="User")
+        for command in ("verify", "fix", "submit"):
+            with patch.object(relay, "MANAGED", False), patch.object(relay, "gh", side_effect=[
+                    user, dict(user=user, permission="read")]) as api, self.assertRaises(RuntimeError):
+                relay.run(command, issue=17, request="Check this issue")
+            self.assertEqual(api.call_count, 2)
+
     def test_existing_issue_does_not_recreate_or_publish_a_closing_title(self):
         with patch.object(relay, "gh") as gh:
             number, case = relay.new_request(dict(id=8), "请直接修复 Issue #19 的显示错误", None, 19)

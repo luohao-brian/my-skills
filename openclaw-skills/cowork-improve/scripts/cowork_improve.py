@@ -102,7 +102,7 @@ def new_request(me, request, title, number):
     return number, case
 
 
-def find_record(issue, me, case=None):
+def find_record(issue, me, case=None, mode=None, base=None):
     replies = gh(f"issues/{issue}/comments?per_page=100")
     require(len(replies) < 100, "Cannot determine latest request safely")
     for c in reversed(replies):
@@ -110,8 +110,12 @@ def find_record(issue, me, case=None):
         if c["user"]["id"] != me["id"] or not body.startswith(PREFIX) or not body.endswith("\n```"):
             continue
         doc = json.loads(body[len(PREFIX):-4])
-        if case is None or doc.get("case", {}).get("id") == case["id"]:
-            require(case is None or (doc["mode"] == "resolve" and doc["case"].get("kind") == "request"
+        if mode and (doc.get("mode") == "verify") != (mode == "verify"):
+            continue
+        if case is None:
+            return c["id"]
+        if doc.get("mode") == mode and doc.get("base") == base and doc.get("case", {}).get("id") == case["id"]:
+            require((doc["case"].get("kind") == "request"
                     and doc["case"].get("description") == case["description"]), "Request changed")
             return c["id"]
 
@@ -128,26 +132,29 @@ def run(command, issue=None, approval=None, session=None, request=None, title=No
     actor = permitted(me)
     if command == "check":
         return {"repository": REPO, "login": actor, "allowed": True}
-    if command == "submit":
-        require(approval is None and (issue is None or type(issue) is int and issue > 0),
-                "submit requires a request and an optional Issue number")
+    mode = {"submit": "resolve", "verify": "verify", "fix": "fix"}.get(command)
+    if mode:
+        require(approval is None and ((mode == "resolve" and issue is None) or type(issue) is int and issue > 0),
+                "verify and fix require an existing Issue, submit accepts an optional Issue")
         issue, case = new_request(me, request, title, issue)
     require(type(issue) is int and issue > 0, "positive --issue required")
     item = gh(f"issues/{issue}")
     require(item["number"] == issue and "pull_request" not in item, "unexpected issue")
     result = dict(issue=issue, title=item["title"], url=item["html_url"], state=item["state"], login=actor)
-    if command == "submit":
-        approval = find_record(issue, me, case)
+    if mode:
+        base = gh("commits/main")["sha"]
+        approval = find_record(issue, me, case, mode, base)
         if not approval:
             require(item["state"] == "open" and not item["locked"], "Open issue required")
-            doc = dict(case=case, issue=issue, mode="resolve", version=1, base=gh("commits/main")["sha"],
+            doc = dict(case=case, issue=issue, mode=mode, version=1, base=base,
                        issue_hash=fingerprint([issue, item["title"], item["body"]]))
             body = PREFIX + json.dumps(doc, ensure_ascii=False, indent=2, sort_keys=True) + "\n```"
             saved = gh(f"issues/{issue}/comments", {"body": body})
             require(saved["body"] == body and saved["user"]["id"] == me["id"], "Request readback mismatch")
             approval = saved["id"]
         else:
-            require(approval == find_record(issue, me), "A newer request supersedes this one")
+            require(mode == "verify" or approval == find_record(issue, me, mode=mode),
+                    "A newer request supersedes this one")
         command = "dispatch"
     elif command == "status" and approval is None:
         approval = find_record(issue, me)
@@ -161,7 +168,9 @@ def run(command, issue=None, approval=None, session=None, request=None, title=No
     body = reply["body"]
     require(body.startswith(PREFIX) and body.endswith("\n```"), "invalid approval")
     doc = json.loads(body[len(PREFIX):-4])
-    require(doc["version"] == 1 and doc["issue"] == issue and doc["mode"] in ("compare", "fix", "resolve"), "bad approval")
+    require(doc["version"] == 1 and doc["issue"] == issue and doc["mode"] in ("compare", "verify", "fix", "resolve"), "bad approval")
+    if mode:
+        require(doc["mode"] == mode and doc["case"] == case and doc["base"] == base, "Wrong request scope")
     require(me["id"] == reply["user"]["id"], "dispatch requires the approving GitHub identity")
     key = hashlib.sha256(body.encode()).hexdigest()[:16]
     branch = f"fix/issue-{issue}-hb-{approval}-{key}"
@@ -201,7 +210,7 @@ def run(command, issue=None, approval=None, session=None, request=None, title=No
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("command", choices=("check", "submit", "dispatch", "status"))
+    p.add_argument("command", choices=("check", "submit", "verify", "fix", "dispatch", "status"))
     p.add_argument("--request")
     p.add_argument("--title")
     p.add_argument("--issue", type=int)
