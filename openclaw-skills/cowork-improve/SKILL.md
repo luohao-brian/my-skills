@@ -24,4 +24,4 @@ metadata: {"openclaw":{"skillKey":"cowork-improve","emoji":"🧪","requires":{"b
 - `fix` 允许提交通过断言的候选，仓库级 Case 同时发起 PR。默认停在分支验收。
 - `resolve` 在受信发布规则允许时自动合入、等待 main 发布、从 115 Web 重放原题。只有原题验证和独立交付回执均通过才可关单。示例见 Harbor Admin 的 `cases/cua-action-titles.json`。CUA 是外部工具，评测和修改的对象是 Cowork。
 
-区分入口 CI、Harbor 评分、候选 CI、main 发布、原题复验和 Issue 状态。报告已核实的链接与未完成阶段。不要把固定系统用例通过说成原问题已解决。控制端用 `my-bm-cli issue verify --approval 评论ID` 核对归档，用 `my-bm-cli trace list --label issue-评论ID` 查看轨迹。
+查询结果中的 `runs` 是修复分支的入口和候选运行，`pulls` 给出关联 PR 与合并提交，`main_runs` 按合并提交筛选 main 发布，`reports` 指向 Harbor 的原题报告。区分入口 CI、Harbor 评分、候选 CI、main 发布、原题复验和 Issue 状态。报告已核实的链接与未完成阶段。不要把固定系统用例通过说成原问题已解决。控制端用 `my-bm-cli issue verify --approval 评论ID` 核对归档，用 `my-bm-cli trace list --label issue-评论ID` 查看轨迹。

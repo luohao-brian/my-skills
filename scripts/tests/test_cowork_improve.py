@@ -14,6 +14,19 @@ spec.loader.exec_module(relay)
 
 @patch.object(relay, "MANAGED", True)
 class Ingress(unittest.TestCase):
+    def test_main_runs_bind_merge_and_workflow(self):
+        repo = dict(full_name=relay.REPO)
+        run = dict(id=5, head_sha="a"*40, head_branch="main", event="push", status="completed",
+                   path=".github/workflows/harness-ci.yml", repository=repo, head_repository=repo,
+                   run_attempt=1, conclusion="success", html_url="url")
+        rows = [run, dict(run, head_sha="b"*40), dict(run, head_branch="fix/foo"),
+                dict(run, path="other.yml"), dict(run, event="pull_request")]
+        with patch.object(relay, "gh", return_value={"workflow_runs": rows}) as gh:
+            self.assertEqual([r["id"] for r in relay.runs("main", run["head_sha"])], [5])
+            self.assertIn("head_sha=" + run["head_sha"], gh.call_args.args[0])
+            with self.assertRaises(RuntimeError):
+                relay.runs("main", "short")
+
     def test_no_central_fallback(self):
         for key in ("GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN"):
             with self.subTest(key=key), patch.dict(os.environ, {key: ""}, clear=True):

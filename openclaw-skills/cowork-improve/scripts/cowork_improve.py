@@ -58,6 +58,18 @@ def permitted(user):
     return login
 
 
+def runs(branch, sha=None):
+    query = "actions/workflows/harness-ci.yml/runs?event=push&per_page=10&branch=" + branch
+    if sha:
+        require(re.fullmatch(r"[0-9a-f]{40}", sha), "Invalid merge SHA")
+        query += "&head_sha=" + sha
+    records = gh(query)["workflow_runs"]
+    return [{k: r[k] for k in ("id", "run_attempt", "head_sha", "status", "conclusion", "html_url")}
+            for r in records if r["head_branch"] == branch and (not sha or r["head_sha"] == sha)
+            and r["repository"]["full_name"] == REPO and r["head_repository"]["full_name"] == REPO
+            and r["event"] == "push" and r["path"] == ".github/workflows/harness-ci.yml"]
+
+
 def run(command, issue=None, approval=None, session=None):
     # A server login alone must not authorize requests from other chats.
     if MANAGED:
@@ -88,10 +100,8 @@ def run(command, issue=None, approval=None, session=None):
     require(me["id"] == reply["user"]["id"], "dispatch requires the approving GitHub identity")
     key = hashlib.sha256(body.encode()).hexdigest()[:16]
     branch = f"fix/issue-{issue}-hb-{approval}-{key}"
-    runs = gh("actions/workflows/harness-ci.yml/runs?event=push&per_page=10&branch=" + branch)["workflow_runs"]
     result.update(approval=approval, approver=approver, mode=doc["mode"], branch=branch,
-                  runs=[{k: r[k] for k in ("id", "run_attempt", "head_sha", "status", "conclusion", "html_url")}
-                        for r in runs if r["head_branch"] == branch])
+                  runs=runs(branch))
     if command == "status" or result["runs"]:
         replies = gh(f"issues/{issue}/comments?per_page=100")
         marker = f"<!-- harbor-improve:{approval} -->"
@@ -100,7 +110,15 @@ def run(command, issue=None, approval=None, session=None):
         prs = gh("pulls?state=all&base=main&head=luohao-brian:" + branch)
         result["pulls"] = [{k: p[k] for k in ("number", "html_url", "state", "merged_at", "merge_commit_sha")}
                            for p in prs if p["head"]["ref"] == branch and p["head"]["repo"]
-                           and p["head"]["repo"]["full_name"] == REPO]
+                           and p["head"]["repo"]["full_name"] == REPO
+                           and (p.get("body") or "").startswith(f"<!-- harbor-pr:{approval} -->")]
+        # GitHub also returns a temporary test merge for open PRs.
+        for pr in result["pulls"]:
+            if not pr["merged_at"]:
+                pr["merge_commit_sha"] = None
+        merged = [p["merge_commit_sha"] for p in result["pulls"] if p["merged_at"]]
+        require(len(merged) <= 1, "Ambiguous merged PR")
+        result["main_runs"] = runs("main", merged[0]) if merged else []
         return result
     require(command == "dispatch", "unknown command")
     live = json.dumps([issue, item["title"], item["body"]], separators=(",", ":"), ensure_ascii=False)
