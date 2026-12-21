@@ -101,6 +101,16 @@ class Submission(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "expired"):
                 relay.run("dispatch", 17, 8)
 
+    def test_existing_issue_does_not_recreate_or_publish_a_closing_title(self):
+        with patch.object(relay, "gh") as gh:
+            number, case = relay.new_request(dict(id=8), "请直接修复 Issue #19 的显示错误", None, 19)
+            self.assertEqual(number, 19)
+            self.assertNotIn("#", case["title"])
+            self.assertIn("#19", case["description"])
+            with self.assertRaises(RuntimeError):
+                relay.new_request(dict(id=8), "请修复已有问题", "closes #812", 19)
+            gh.assert_not_called()
+
     def test_invalid_input_never_creates_issue(self):
         with patch.object(relay, "gh") as gh:
             for request in ["", "abc", "a"*1801, "my token=secret", "<!-- note -->"]:

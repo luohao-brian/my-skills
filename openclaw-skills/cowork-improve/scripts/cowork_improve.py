@@ -77,8 +77,11 @@ def fingerprint(value):
 
 def new_request(me, request, title, number):
     request = (request or "").strip()
-    title = (title or request.split("\n", 1)[0][:80]).strip()
-    require(5 <= len(request) <= 1800 and 4 <= len(title) <= 120 and "\n" not in title
+    if not title:
+        title = next((s.strip() for s in request.splitlines() if len(s.strip()) >= 4), "修复 Cowork 产品问题")
+        title = re.sub(r"https?://\S+|[#@]", "", title)[:80]
+    title = title.strip()
+    require(5 <= len(request) <= 1800 and 4 <= len(title) <= 120 and not re.search(r"[\r\n#@]|https?://", title)
             and not re.search(r"```|<!--|[\x00-\x08\x0b-\x1f]|gh[pousr]_|github_pat_|sk-[A-Za-z0-9]{12}|"
                               r"(?i:bearer\s+\S+|(?:password|token|api[_-]?key)\s*[:=])", title + request),
             "Provide a short plain-text description without credentials or embedded markup")
@@ -95,6 +98,7 @@ def new_request(me, request, title, number):
         number = item["number"]
         title = item["title"]
     case = dict(id="request-" + key[:16], kind="request", title=title, description=request)
+    require(len(json.dumps(case, ensure_ascii=False).encode()) <= 12000, "Request too large")
     return number, case
 
 
@@ -107,7 +111,8 @@ def find_record(issue, me, case=None):
             continue
         doc = json.loads(body[len(PREFIX):-4])
         if case is None or doc.get("case", {}).get("id") == case["id"]:
-            require(case is None or doc["case"] == case, "Request changed")
+            require(case is None or (doc["mode"] == "resolve" and doc["case"].get("kind") == "request"
+                    and doc["case"].get("description") == case["description"]), "Request changed")
             return c["id"]
 
 
@@ -141,6 +146,8 @@ def run(command, issue=None, approval=None, session=None, request=None, title=No
             saved = gh(f"issues/{issue}/comments", {"body": body})
             require(saved["body"] == body and saved["user"]["id"] == me["id"], "Request readback mismatch")
             approval = saved["id"]
+        else:
+            require(approval == find_record(issue, me), "A newer request supersedes this one")
         command = "dispatch"
     elif command == "status" and approval is None:
         approval = find_record(issue, me)
@@ -164,7 +171,7 @@ def run(command, issue=None, approval=None, session=None, request=None, title=No
         replies = gh(f"issues/{issue}/comments?per_page=100")
         marker = f"<!-- harbor-improve:{approval} -->"
         result["reports"] = [c["html_url"] for c in replies if c["body"].startswith(marker)
-                             and c["user"]["id"] == me["id"]]
+                             and c["user"]["login"] in (actor, REPO.split("/")[0])]
         prs = gh("pulls?state=all&base=main&head=luohao-brian:" + branch)
         result["pulls"] = [{k: p[k] for k in ("number", "html_url", "state", "merged_at", "merge_commit_sha")}
                            for p in prs if p["head"]["ref"] == branch and p["head"]["repo"]
