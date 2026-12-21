@@ -2,6 +2,8 @@
 import argparse
 import hashlib
 import json
+import os
+from pathlib import Path
 import re
 import subprocess
 import sys
@@ -33,8 +35,17 @@ def permitted(user):
     return login
 
 
-def run(command, issue=None, approval=None):
-    actor = permitted(gh("@me"))
+def run(command, issue=None, approval=None, session=None):
+    me = gh("@me")
+    actor = permitted(me)
+    # A server login alone must not authorize requests from other chats.
+    root = Path.home() / ".codex-claw-admin"
+    if (root / "env").exists() and (Path.home() / ".hermes").is_dir():
+        hook = root / "lib/host/cowork_feishu.py"
+        active = os.getenv("HERMES_SESSION_ID") or session
+        require(active and (not session or session == active) and hook.is_file()
+                and subprocess.run([sys.executable, "-IB", hook, active], capture_output=True, timeout=10).returncode == 0,
+                "Current authorized Feishu DM required")
     if command == "check":
         return {"repository": REPO, "login": actor, "allowed": True}
     require(type(issue) is int and issue > 0, "positive --issue required")
@@ -51,7 +62,8 @@ def run(command, issue=None, approval=None):
     body = reply["body"]
     require(body.startswith(PREFIX) and body.endswith("\n```"), "invalid approval")
     doc = json.loads(body[len(PREFIX):-4])
-    require(doc["version"] == 1 and doc["issue"] == issue and doc["mode"] in ("compare", "fix"), "bad approval")
+    require(doc["version"] == 1 and doc["issue"] == issue and doc["mode"] in ("compare", "fix", "resolve"), "bad approval")
+    require(me["id"] == reply["user"]["id"], "dispatch requires the approving GitHub identity")
     key = hashlib.sha256(body.encode()).hexdigest()[:16]
     branch = f"fix/issue-{issue}-hb-{approval}-{key}"
     runs = gh("actions/workflows/harness-ci.yml/runs?event=push&per_page=10&branch=" + branch)["workflow_runs"]
@@ -59,6 +71,14 @@ def run(command, issue=None, approval=None):
                   runs=[{k: r[k] for k in ("id", "run_attempt", "head_sha", "status", "conclusion", "html_url")}
                         for r in runs if r["head_branch"] == branch])
     if command == "status" or result["runs"]:
+        replies = gh(f"issues/{issue}/comments?per_page=100")
+        marker = f"<!-- harbor-improve:{approval} -->"
+        result["reports"] = [c["html_url"] for c in replies if c["body"].startswith(marker)
+                             and c["user"]["id"] == me["id"]]
+        prs = gh("pulls?state=all&base=main&head=luohao-brian:" + branch)
+        result["pulls"] = [{k: p[k] for k in ("number", "html_url", "state", "merged_at", "merge_commit_sha")}
+                           for p in prs if p["head"]["ref"] == branch and p["head"]["repo"]
+                           and p["head"]["repo"]["full_name"] == REPO]
         return result
     require(command == "dispatch", "unknown command")
     live = json.dumps([issue, item["title"], item["body"]], separators=(",", ":"), ensure_ascii=False)
@@ -79,6 +99,7 @@ def main():
     p.add_argument("command", choices=("check", "dispatch", "status"))
     p.add_argument("--issue", type=int)
     p.add_argument("--approval", type=int)
+    p.add_argument("--session", help="Current Hermes session ID on a managed Feishu gateway")
     args = p.parse_args()
     try:
         print(json.dumps(run(**vars(args))))
