@@ -49,6 +49,14 @@ class Project(unittest.TestCase):
         with patch.object(client.shutil, "which", return_value=None), self.assertRaises(RuntimeError):
             client.run("check", session="current")
 
+    def test_continuation_queries_the_published_decision_without_resolving_again(self):
+        history = [dict(html_url="link", user=ME, body="<!-- private -->" + "x"*1700 + "product verified")]
+        with patch.object(client, "gh", side_effect=[ME, WRITE, ISSUE, history]) as api:
+            res = client.run("status", issue=10)
+            self.assertTrue(res["comments"][0]["text"].endswith("product verified"))
+            self.assertNotIn("private", res["comments"][0]["text"])
+            self.assertTrue(all(len(c.args) < 2 or c.args[1] is None for c in api.call_args_list))
+
     def test_no_internals(self):
         for term in ["harbor", "runner", "benchmark-label", "approval", "feishu", "claw-admin", "harness-ci"]:
             self.assertNotIn(term, (path.read_text()+(path.parents[1]/"SKILL.md").read_text()).lower())

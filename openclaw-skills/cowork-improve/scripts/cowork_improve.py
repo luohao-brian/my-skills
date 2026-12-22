@@ -59,7 +59,7 @@ def run(command, *, issue=None, request="", task="", benchmark="tb2", expect="",
         if command == "status":
             history = call(f"issues/{issue}/comments?per_page=100")
             result.update(comments=[dict(url=r["html_url"], author=r["user"]["login"],
-                                         text=re.sub(r"<!--.*?-->", "", r["body"], flags=re.S).strip()[:1600])
+                                         text=re.sub(r"<!--.*?-->", "", r["body"], flags=re.S).strip()[:4096])
                                     for r in history[-4:] if "```json" not in r["body"]])
             return result
         require(item["state"] == "open" and not item["locked"], "Open Issue required")
