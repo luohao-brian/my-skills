@@ -30,6 +30,18 @@ class Project(unittest.TestCase):
                 self.assertEqual(payload["request"], kwargs.get("request", ""))
                 self.assertEqual(set(payload), {"issue","request","operation","task","benchmark","expect"})
 
+    def test_historical_failure_is_a_single_authorized_request(self):
+        for task in ("", "sample-2"):
+            with patch.object(client, "gh", side_effect=[ME, WRITE, dict(html_url="job")]) as api:
+                client.run("resolve", failed=True, task=task)
+                self.assertEqual(api.call_count, 3)
+                self.assertEqual(api.call_args.args[1]["inputs"], dict(operation="resolve", benchmark="tb2",
+                                 task=task or "@failed", issue="", request="", expect=""))
+        for op, kw in [("fix", {}), ("resolve", {"issue": 10}), ("resolve", {"request":"extra"}),
+                       ("resolve", {"task":"../source"})]:
+            with patch.object(client, "gh", side_effect=[ME, WRITE]), self.assertRaises(RuntimeError):
+                client.run(op, failed=True, **kw)
+
     def test_status_and_session(self):
         with patch.object(client, "gh", side_effect=[ME, WRITE, ISSUE, []]) as api:
             self.assertEqual(client.run("status", issue=10)["comments"], [])

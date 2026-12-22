@@ -31,7 +31,7 @@ def gh(path, payload=None, session=None):
     return json.loads(result.stdout or b"{}")
 
 
-def run(command, *, issue=None, request="", task="", benchmark="tb2", expect="", session=None):
+def run(command, *, issue=None, request="", task="", benchmark="tb2", expect="", session=None, failed=False):
     def call(path, data=None):
         return gh("repos/" + REPO + "/" + path, data, session)
     actor = gh("user", session=session)
@@ -41,6 +41,14 @@ def run(command, *, issue=None, request="", task="", benchmark="tb2", expect="",
     require(perm["user"]["id"] == actor["id"] and perm["permission"] in ("admin", "maintain", "write"),
             "Cowork write collaborator required")
     result = dict(actor=login, repository=REPO, operation=command)
+    if failed:
+        require(command == "resolve" and issue is None and not request and not expect
+                and re.fullmatch("[a-z][a-z0-9-]{0,47}", benchmark)
+                and (not task or re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,84}", task)),
+                "Choose one historical failure or use automatic selection")
+        task = task or "@failed"
+    else:
+        require(not task or command == "benchmark" and task != "@failed", "Unexpected task selector")
     if command == "check":
         return result
     require(issue is None or type(issue) is int and 0 < issue < 10**10, "Invalid Issue")
@@ -59,7 +67,7 @@ def run(command, *, issue=None, request="", task="", benchmark="tb2", expect="",
     if command in ("benchmark", "explore"):
         require(not issue and ((command == "benchmark" and task) or
                 (command == "explore" and request.strip() and expect.strip())), "Supply task or observable outcome")
-    else:
+    elif not failed:
         require(issue or len(request.strip()) >= 5, "Issue or report required")
     require(len(request) <= 1800 and len(expect) <= 2048 and
             not re.search(r"(?i)gh[pousr]_|github_pat_|bearer\s|(?:api.key|password|secret)\s*[:=]", request+expect),
@@ -74,6 +82,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=("check", "status", *OPERATIONS))
     parser.add_argument("--issue", type=int)
+    parser.add_argument("--failed", action="store_true", help="Resolve one previously observed paired failure")
     parser.add_argument("--session")
     for key in ("request", "task", "benchmark", "expect"):
         parser.add_argument("--" + key, default="tb2" if key == "benchmark" else "")
