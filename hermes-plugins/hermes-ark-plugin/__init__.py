@@ -18,7 +18,7 @@ def register(ctx) -> None:
     from .providers.transcribe_audio import ArkTranscribeAudioProvider
     from .providers.video_generate import ArkVideoGenerateProvider
     from .common.config import configure_context
-    from .tools.vision_analyze import VISION_ANALYZE_SCHEMA, ark_vision_analyze, check_ark_vision
+    from .tools.vision_analyze import ark_vision_analyze, check_ark_vision, vision_schema
     from .tools.video_analyze import VIDEO_ANALYZE_SCHEMA, ark_video_analyze, check_ark_video
 
     configure_context(ctx)
@@ -38,7 +38,7 @@ def register(ctx) -> None:
     ctx.register_tool(
         name="vision_analyze",
         toolset="vision",
-        schema=VISION_ANALYZE_SCHEMA,
+        schema=vision_schema(),
         handler=ark_vision_analyze,
         check_fn=check_ark_vision,
         is_async=True,

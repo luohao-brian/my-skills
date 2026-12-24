@@ -8,7 +8,20 @@ generation, image understanding, and video understanding.
 The default backend is Ark Agent Plan. Ark API is an explicit alternative;
 the plugin never crosses backends automatically when a request fails.
 
-## What the v0.2 upgrade changes
+## Reading images
+
+The main model reads visible attachments directly. On Hermes hosts with native
+turn tracking, a redundant full-image `vision_analyze` returns
+`already_in_context: true` and `external_review_performed: false` before any
+file access or Ark request. A file or URL outside the turn and a valid
+`region` crop still use the configured backend.
+
+Ask for an independent second opinion to request `independent_review: true`.
+This runs a separate analysis even for the current attachment. Successful
+external results include `external_review_performed: true`. The default backend
+remains Ark Agent Plan. Standalone Ark skills keep their own backend selection.
+
+## Capabilities
 
 - Uses the Hermes v2 manifest and auditable `tools.override` capability.
 - Always registers Ark TTS, STT, image, and video providers. These capabilities

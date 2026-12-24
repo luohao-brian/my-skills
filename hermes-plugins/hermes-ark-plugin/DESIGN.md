@@ -15,7 +15,7 @@ operator consent.
 | STT | `ctx.register_transcription_provider` | Hermes |
 | Image generation | `ctx.register_image_gen_provider` | Hermes |
 | Video generation | `ctx.register_video_gen_provider` | Hermes |
-| Image understanding | authorized `vision_analyze` override | Ark plugin, schema imported from Hermes |
+| Image understanding | authorized `vision_analyze` override | Ark plugin, private copy of Hermes schema with optional `independent_review` |
 | Video understanding | authorized `video_analyze` override | Ark plugin, schema imported from Hermes |
 
 `transcribe_audio` is not overridden. The Ark provider receives the normalized,
@@ -30,6 +30,16 @@ registering the understanding overrides. A missing grant therefore degrades to:
 - Ark TTS/STT/image/video generation available.
 - Hermes-native image/video understanding unchanged.
 - Plugin load succeeds in fresh or non-interactive profiles.
+
+## Native image priority
+
+The tool description directs the main model to use visible pixels first.
+The handler separately checks Hermes' `native_turn_duplicate` before resolving
+media. Hermes owns current-turn attachment handles, aliases and context isolation.
+The plugin stores no image history. A later turn, a different handle, a crop or
+an explicit boolean `independent_review=true` reaches the normal resolver.
+Hosts without this helper keep external analysis available. They cannot enforce
+duplicate suppression. A suppressed call returns a receipt without analysis.
 
 ## Backend contract
 

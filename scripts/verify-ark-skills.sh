@@ -9,4 +9,5 @@ PYTHON_BIN="${PYTHON_BIN:-python3}"
 
 export PYTHONDONTWRITEBYTECODE=1
 "$PYTHON_BIN" scripts/tests/test_ark_skill_protocols.py
+"$PYTHON_BIN" scripts/tests/test_hermes_ark_vision.py
 printf 'OK: Ark skill protocol tests\n'
