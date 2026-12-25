@@ -1,5 +1,5 @@
 name: ark
-version: 0.3.0
+version: 0.4.0
 description: "Volcengine Ark multimodal backend for Hermes."
 author: local
 kind: standalone

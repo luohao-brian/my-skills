@@ -26,7 +26,8 @@ def vision_schema() -> dict[str, Any]:
         f"Get a separate visual analysis from {backend}. When an image or screenshot is already visible, "
         "answer directly from its pixels. An attachment path is only a reference. For an explicit request to use "
         f"{backend}, Doubao, vision_analyze or a second reader, you MUST call this tool with independent_review=true, "
-        "even for an attached image. Otherwise call only for missing pixels (a file or URL) or for a region requiring magnification."
+        "directly as the first step, even for an attached image. This tool works independently of CLI skills. "
+        "Otherwise call only for missing pixels (a file or URL) or for a region requiring magnification."
     )
     schema["parameters"]["properties"]["independent_review"] = {
         "type": "boolean",

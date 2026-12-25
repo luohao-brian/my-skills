@@ -8,6 +8,19 @@ generation, image understanding, and video understanding.
 The default backend is Ark Agent Plan. Ark API is an explicit alternative;
 the plugin never crosses backends automatically when a request fails.
 
+## Native answers in chat
+
+On hosts with system prompt sections and approved tool overrides, new Feishu,
+Weixin and Telegram sessions receive the stable `ark.native-first` guidance.
+Use supplied content and simple low-risk integer arithmetic directly. Match
+skills to actual workflows. Live data, exact calculations, external changes and
+explicit reviews still need tools. Prefer `run_steps` for predictable desktop
+inputs and a notebook program for fresh observations and branches.
+
+Hermes freezes the section per session. Restored sessions may keep their previous
+prompt. This advice does not change approvals, skill visibility, media backends
+or tool permissions. Older hosts without the hook retain the media providers.
+
 ## Reading images
 
 The main model reads visible attachments directly. On Hermes hosts with native

@@ -33,6 +33,9 @@ def register(ctx) -> None:
     if not ctx.has_capability("tools.override"):
         return
 
+    from .native import register_native
+    register_native(ctx)
+
     import importlib
     importlib.import_module("tools.vision_tools")
     ctx.register_tool(
