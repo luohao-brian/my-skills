@@ -42,6 +42,16 @@ class Project(unittest.TestCase):
             with patch.object(client, "gh", side_effect=[ME, WRITE]), self.assertRaises(RuntimeError):
                 client.run(op, failed=True, **kw)
 
+    def test_causal_is_explicit_and_bound_to_failed_selection(self):
+        with patch.object(client, "gh", side_effect=[ME, WRITE, dict(html_url="job")]) as api:
+            result = client.run("resolve", failed=True, causal=True, benchmark="tb21", task="example")
+            self.assertEqual(result["acceptance"], "reward-0-1-1")
+            self.assertEqual(api.call_args.args[1]["inputs"], dict(operation="resolve", task="example",
+                             benchmark="tb21", issue="", request="", expect="reward-0-1-1"))
+        for extra in (dict(issue=7), dict(failed=True, expect="other"), dict(failed=True, benchmark="explore")):
+            with patch.object(client, "gh", side_effect=[ME, WRITE]), self.assertRaises(RuntimeError):
+                client.run("resolve", causal=True, **extra)
+
     def test_status_and_session(self):
         with patch.object(client, "gh", side_effect=[ME, WRITE, ISSUE, []]) as api:
             self.assertEqual(client.run("status", issue=10)["comments"], [])

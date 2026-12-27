@@ -31,7 +31,8 @@ def gh(path, payload=None, session=None):
     return json.loads(result.stdout or b"{}")
 
 
-def run(command, *, issue=None, request="", task="", benchmark="tb2", expect="", session=None, failed=False):
+def run(command, *, issue=None, request="", task="", benchmark="tb2", expect="", session=None, failed=False,
+        causal=False):
     def call(path, data=None):
         return gh("repos/" + REPO + "/" + path, data, session)
     actor = gh("user", session=session)
@@ -41,12 +42,16 @@ def run(command, *, issue=None, request="", task="", benchmark="tb2", expect="",
     require(perm["user"]["id"] == actor["id"] and perm["permission"] in ("admin", "maintain", "write"),
             "Cowork write collaborator required")
     result = dict(actor=login, repository=REPO, operation=command)
+    require(not causal or failed and benchmark != "explore", "Use --causal with resolve --failed on a benchmark")
     if failed:
         require(command == "resolve" and issue is None and not request and not expect
                 and re.fullmatch("[a-z][a-z0-9-]{0,47}", benchmark)
                 and (not task or re.fullmatch("[A-Za-z0-9][A-Za-z0-9_.-]{0,84}", task)),
                 "Choose one historical failure or use automatic selection")
         task = task or "@failed"
+        if causal:
+            expect = "reward-0-1-1"
+            result["acceptance"] = expect
     else:
         require(not task or command == "benchmark" and task != "@failed", "Unexpected task selector")
     if command == "check":
@@ -83,6 +88,7 @@ def main():
     parser.add_argument("command", choices=("check", "status", *OPERATIONS))
     parser.add_argument("--issue", type=int)
     parser.add_argument("--failed", action="store_true", help="Resolve one previously observed paired failure")
+    parser.add_argument("--causal", action="store_true", help="Require direct cause and official scores 0, 1, 1")
     parser.add_argument("--session")
     for key in ("request", "task", "benchmark", "expect"):
         parser.add_argument("--" + key, default="tb2" if key == "benchmark" else "")
