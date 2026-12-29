@@ -71,6 +71,21 @@ class KnowledgeQuerySkillTests(unittest.TestCase):
                     self.assertEqual(body["params"], {"name": "wiki_" + argv[0], "arguments": expected})
         self.assertEqual(len(self.server.events), len(cases))
 
+    def test_cli_enforces_api_limits_and_waits_for_generation(self):
+        parser = KNOWLEDGE_QUERY.build_parser()
+        self.assertGreater(parser.parse_args(["query", "DDPM"]).timeout, 100)
+        for argv in (
+            ["query", "DDPM", "--retrieval-mode", "keyword"],
+            ["query", "DDPM", "--max-citations", "13"],
+            ["search", "DDPM", "--limit", "51"],
+            ["retrieve", "DDPM", "--limit", "21"],
+            ["retrieve", "DDPM", "--sections-per-article", "9"],
+            ["retrieve", "x" * 513],
+        ):
+            with self.subTest(argv=argv), patch("sys.stderr"), self.assertRaises(SystemExit):
+                parser.parse_args(argv)
+        self.assertFalse(self.server.events)
+
     def test_transport_and_tool_failures_never_fall_back_to_rest(self):
         for code, reply in [
             (502, {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": "backend unavailable"}}),

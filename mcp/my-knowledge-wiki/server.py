@@ -201,7 +201,7 @@ def load_config() -> dict[str, Any]:
     public_enabled = _bool_env(PUBLIC_ENABLED_ENV)
     try:
         port = int(os.getenv(PORT_ENV, "8080"))
-        timeout = float(os.getenv(TIMEOUT_ENV, "30"))
+        timeout = float(os.getenv(TIMEOUT_ENV, "100"))
         public_rpm = int(os.getenv(RATE_LIMIT_ENV, "60"))
         tunnel_rpm = int(os.getenv(TUNNEL_RATE_LIMIT_ENV, "30"))
         max_inflight = int(os.getenv(MAX_INFLIGHT_ENV, "8"))
@@ -304,11 +304,24 @@ class KnowledgeClient:
 
 TOOLS = [
     {"name": "wiki_query", "description": "Answer a Knowledge Wiki question with citations and revision metadata.",
-     "inputSchema": {"type": "object", "properties": {"question": {"type": "string"}, "retrieval_mode": {"type": "string", "enum": ["keyword", "semantic", "vector", "hybrid", "graph_hybrid"]}, "max_citations": {"type": "integer", "minimum": 1, "maximum": 20}}, "required": ["question"]}},
+     "inputSchema": {"type": "object", "properties": {
+         "question": {"type": "string", "minLength": 1, "maxLength": 512},
+         "retrieval_mode": {"type": "string", "enum": ["hybrid", "graph_hybrid"]},
+         "max_citations": {"type": "integer", "minimum": 1, "maximum": 12},
+     }, "required": ["question"]}},
     {"name": "wiki_search", "description": "Search Knowledge Wiki sections and article excerpts.",
-     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "mode": {"type": "string", "enum": ["keyword", "semantic", "vector", "hybrid"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "required": ["query"]}},
+     "inputSchema": {"type": "object", "properties": {
+         "query": {"type": "string", "minLength": 1, "maxLength": 512},
+         "mode": {"type": "string", "enum": ["keyword", "semantic", "vector", "hybrid"]},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 50},
+     }, "required": ["query"]}},
     {"name": "wiki_retrieve", "description": "Retrieve matching Knowledge Wiki sections and adjacent source context.",
-     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "mode": {"type": "string", "enum": ["keyword", "semantic", "vector", "hybrid"]}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "sections_per_article": {"type": "integer", "minimum": 1, "maximum": 10}}, "required": ["query"]}},
+     "inputSchema": {"type": "object", "properties": {
+         "query": {"type": "string", "minLength": 1, "maxLength": 512},
+         "mode": {"type": "string", "enum": ["keyword", "semantic", "vector", "hybrid"]},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 20},
+         "sections_per_article": {"type": "integer", "minimum": 1, "maximum": 8},
+     }, "required": ["query"]}},
     {"name": "wiki_learning", "description": "Read a concept's ontology neighborhood and learning materials.",
      "inputSchema": {"type": "object", "properties": {"concept": {"type": "string"}, "node_limit": {"type": "integer", "minimum": 1, "maximum": 100}}, "required": ["concept"]}},
     {"name": "wiki_ontology", "description": "Read the global or domain ontology graph.",
@@ -335,7 +348,35 @@ def _required(args: dict[str, Any], key: str) -> str:
     return value.strip()
 
 
+def validate_arguments(name: str, args: dict[str, Any]) -> None:
+    """Keep older tool catalogs from forwarding unsupported values to the API."""
+    if not isinstance(args, dict):
+        raise ValueError("arguments must be an object")
+    schema = next((tool["inputSchema"] for tool in TOOLS if tool["name"] == name), None)
+    if schema is None:
+        raise ValueError("unknown tool")
+    for key, field in schema["properties"].items():
+        if key not in args:
+            if key in schema.get("required", ()):
+                raise ValueError(f"{key} is required")
+            continue
+        value = args[key]
+        if field["type"] == "integer":
+            if type(value) is not int or not field["minimum"] <= value <= field["maximum"]:
+                raise ValueError(f"{key} must be an integer from {field['minimum']} to {field['maximum']}")
+        elif field["type"] == "boolean" and not isinstance(value, bool):
+            raise ValueError(f"{key} must be a boolean")
+        elif field["type"] == "string":
+            if not isinstance(value, str):
+                raise ValueError(f"{key} must be a string")
+            if "enum" in field and value not in field["enum"]:
+                raise ValueError(f"{key} must be one of {', '.join(field['enum'])}")
+            if "maxLength" in field and not field["minLength"] <= len(value.strip()) <= field["maxLength"]:
+                raise ValueError(f"{key} must contain 1 to {field['maxLength']} characters")
+
+
 def call_tool(client: KnowledgeClient, name: str, args: dict[str, Any]) -> Any:
+    validate_arguments(name, args)
     if name == "wiki_query":
         return client.request("POST", "/answers", payload={"question": _required(args, "question"), "retrieval_mode": args.get("retrieval_mode", "graph_hybrid"), "max_citations": args.get("max_citations", 8)})
     if name in {"wiki_search", "wiki_retrieve"}:
@@ -600,7 +641,12 @@ def dispatch(client: KnowledgeClient, request: dict[str, Any],
         name = params.get("name")
         if not isinstance(name, str):
             raise ValueError("tools/call requires params.name")
-        value = call_tool(client, name, params.get("arguments") or {})
+        try:
+            value = call_tool(client, name, params.get("arguments", {}))
+        except ValueError as exc:
+            return {"jsonrpc": "2.0", "id": request_id, "result": {
+                "isError": True, "content": [{"type": "text", "text": str(exc)}],
+            }}
         return {"jsonrpc": "2.0", "id": request_id, "result": result(value)}
     return {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32601, "message": f"method not found: {method}"}}
 

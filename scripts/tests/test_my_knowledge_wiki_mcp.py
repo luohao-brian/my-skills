@@ -39,6 +39,29 @@ class MCPTests(unittest.TestCase):
         names = [tool["name"] for tool in response["result"]["tools"]]
         self.assertEqual(names, ["wiki_query", "wiki_search", "wiki_retrieve", "wiki_learning", "wiki_ontology", "wiki_article", "wiki_binding", "wiki_graph"])
 
+    def test_query_contract_rejects_stale_tool_arguments_before_backend(self):
+        client = FakeClient()
+        properties = {tool["name"]: tool["inputSchema"]["properties"] for tool in MCP.TOOLS}
+        self.assertEqual(properties["wiki_query"]["retrieval_mode"]["enum"], ["hybrid", "graph_hybrid"])
+        for name, args, field, invalid in (
+            ("wiki_query", {"question": "DDPM"}, "retrieval_mode", "keyword"),
+            ("wiki_query", {"question": "DDPM"}, "max_citations", 13),
+            ("wiki_query", {}, "question", "x" * 513),
+            ("wiki_search", {"query": "DDPM"}, "limit", 51),
+            ("wiki_retrieve", {"query": "DDPM"}, "limit", 21),
+            ("wiki_retrieve", {"query": "DDPM"}, "sections_per_article", 9),
+        ):
+            with self.subTest(name=name, field=field):
+                reply = MCP.dispatch(client, {"jsonrpc": "2.0", "id": 42, "method": "tools/call",
+                    "params": {"name": name, "arguments": {**args, field: invalid}}})
+                self.assertEqual(reply["id"], 42)
+                self.assertTrue(reply["result"]["isError"])
+                self.assertIn(field, reply["result"]["content"][0]["text"])
+        self.assertEqual(client.calls, [])
+        MCP.call_tool(client, "wiki_query", {"question": "DDPM", "max_citations": 12})
+        self.assertEqual(client.calls[0][:3], ("POST", "/answers", {
+            "question": "DDPM", "retrieval_mode": "graph_hybrid", "max_citations": 12}))
+
     def test_initialize_advertises_tools(self):
         response = MCP.dispatch(FakeClient(), {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
         self.assertEqual(response["result"]["capabilities"], {"tools": {}})

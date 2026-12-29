@@ -105,8 +105,14 @@ def positive_int(minimum: int, maximum: int):
     return parse
 
 
+def query_text(value: str) -> str:
+    if not 1 <= len(value.strip()) <= 512:
+        raise argparse.ArgumentTypeError("must contain 1 to 512 characters")
+    return value.strip()
+
+
 def add_common(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--timeout", type=float, default=30.0, help="request timeout in seconds")
+    parser.add_argument("--timeout", type=float, default=110.0, help="request timeout in seconds")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -114,18 +120,18 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     query = subparsers.add_parser("query", help="answer a question with source citations")
-    query.add_argument("question")
-    query.add_argument("--retrieval-mode", choices=("keyword", "semantic", "vector", "hybrid", "graph_hybrid"), default="graph_hybrid")
-    query.add_argument("--max-citations", type=positive_int(1, 20), default=8)
+    query.add_argument("question", type=query_text)
+    query.add_argument("--retrieval-mode", choices=("hybrid", "graph_hybrid"), default="graph_hybrid")
+    query.add_argument("--max-citations", type=positive_int(1, 12), default=8)
     add_common(query)
 
     for name, help_text in (("retrieve", "return full matching sections"), ("search", "return matching articles and excerpts")):
         command = subparsers.add_parser(name, help=help_text)
-        command.add_argument("text")
+        command.add_argument("text", type=query_text)
         command.add_argument("--mode", choices=("keyword", "semantic", "vector", "hybrid"), default="hybrid")
-        command.add_argument("--limit", type=positive_int(1, 100), default=10)
+        command.add_argument("--limit", type=positive_int(1, 20 if name == "retrieve" else 50), default=10)
         if name == "retrieve":
-            command.add_argument("--sections-per-article", type=positive_int(1, 10), default=3)
+            command.add_argument("--sections-per-article", type=positive_int(1, 8), default=3)
         add_common(command)
 
     learning = subparsers.add_parser("learning", help="return one concept's cross-domain knowledge structure and articles")

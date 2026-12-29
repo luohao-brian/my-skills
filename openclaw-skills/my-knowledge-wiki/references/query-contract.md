@@ -19,6 +19,8 @@
 | `binding` | `wiki_binding` | `article_id` | 文章的 Ontology 绑定及 Leaf 证据 |
 | `graph` | `wiki_graph` | `article_id, include_sources` | 实体、描述关系和来源 Leaf |
 
+问答只支持 `hybrid` 和 `graph_hybrid`，最多 12 条引用。关键词或向量检索使用 `search`（最多 50 条）或 `retrieve`（最多 20 篇，每篇最多 8 节）。问题和检索词为 1 到 512 个字符。后端向量检索和回答生成可能依次等待 30 秒和 60 秒，MCP 默认等待后端 100 秒，脚本默认等待 MCP 110 秒。
+
 常用参数通过 `python3 {baseDir}/scripts/knowledge_query.py <command> --help` 查看。
 
 ## Execution model
