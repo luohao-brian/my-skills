@@ -53,7 +53,7 @@ const up=(s,t=.0,dy=62,d=.53)=>tl.fromTo(q(s),{y:dy,opacity:0},{y:0,opacity:1,ea
 const lead=(s,d=.38)=>tl.fromTo(q(s),{y:22,opacity:.52},{y:0,opacity:1,duration:d,ease:'power2.out'},0);
 const out=(s,t,dy=-42,d=.32)=>tl.to(q(s),{y:dy,opacity:0,duration:d,ease:"power2.inOut"},t);
 const move=(s,t,v,d=.78,e=ease)=>tl.to(q(s),{...v,duration:d,ease:e},t);
-const pan=(t,scale,x,y,d=.84,s=".desk .src")=>move(s,t,{scale,x,y},d);
+const pan=(t,scale,x,y,d=.84,s=".desk .src",e=ease)=>move(s,t,{scale,x,y},d,e);
 const sweep=(s,t,b,d=.53)=>{tl.fromTo(q(s),{scaleX:0,opacity:1},{scaleX:1,duration:d,ease:"power2.inOut"},t);if(b>0)out(s,b,0,.18)};
 const tap=(s,t)=>{tl.set(q(s),{scale:.2,opacity:0},0);tl.to(q(s),{scale:.44,opacity:.9,duration:.05},t-.05);tl.to(q(s),{scale:1.45,opacity:0,duration:.52,ease:"power2.out"},t)};
 """

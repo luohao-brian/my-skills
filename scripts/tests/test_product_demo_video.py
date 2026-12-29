@@ -14,6 +14,8 @@ import camera
 import compose
 import director
 import inspect_take
+import motion_model
+import motion_review
 import observations
 import plan
 import sound
@@ -506,6 +508,190 @@ class EditorialCase(unittest.TestCase):
                 self.assertEqual(Path("project.json").read_text(), "old")
             finally:
                 os.chdir(root)
+
+
+class MotionReviewCase(unittest.TestCase):
+    def setUp(self):
+        self.s = {
+            "id": "submit",
+            "motion": True,
+            "first": 0,
+            "stop": 135,
+            "sourceFirst": 0,
+            "evidence": {"pts": 3400},
+            "cues": [{"frame": 46}],
+            "camera": {
+                "mode": "follow",
+                "target": [2, 0, 0],
+                "path": [[n, 0 if n < 22 else n * 5, n // 30] for n in range(47)],
+                "moves": [52, 73, 110, 132],
+            },
+        }
+        self.good = {"ms": 0, "correlation": 0.9}
+        self.facts = {
+            "samples": 47,
+            "clickFrame": 46,
+            "cursor": {
+                "tipTrace": [[n, 3, 0, 0.86, 0.01] for n in range(47)],
+                "ringTrace": [[48, 1], [47, 0.9]],
+                "consecutive": 0,
+            },
+            "zoom": [
+                {
+                    "span": [52, 73],
+                    "tracked": 20,
+                    "ratio": 1.8,
+                    "reverse": 0,
+                    "peak": 0.14,
+                }
+            ],
+            "audio": {
+                "mix": self.good,
+                "voice": self.good,
+                "effect": self.good,
+                "effectOnsetMs": 0,
+            },
+            "caption": {"observed": [1, 108], "expected": [1, 108], "missing": 0},
+        }
+        self.answer = {
+            "frame": 46,
+            "reason": "正常",
+            "pointer": "ok",
+            "click": "ok",
+            "zoom": "ok",
+            "sync": "ok",
+        }
+
+    def test_model_is_bound_to_actual_clip_not_an_edit_script(self):
+        for update in [
+            {"frame": 135},
+            {"frame": False},
+            {"pointer": "replace_file"},
+            {"args": []},
+            {"reason": ""},
+        ]:
+            with self.assertRaises(ValueError):
+                motion_model.validate(self.answer | update, self.s)
+        with tempfile.TemporaryDirectory() as d:
+            clip = Path(d) / "clip.mp4"
+            clip.write_bytes(b"before")
+            old = motion_model.identity(clip, "check")
+            self.assertNotEqual(old, motion_model.identity(clip, "another event"))
+            clip.write_bytes(b"after")
+            self.assertNotEqual(old, motion_model.identity(clip, "check"))
+
+    def test_no_external_call_without_explicit_adapter_and_sharing(self):
+        from argparse import Namespace
+
+        for v, allowed in [(None, True), (Path("vision.py"), False)]:
+            with self.assertRaisesRegex(ValueError, "Sharing"):
+                motion_review.review_motion(
+                    {}, Namespace(vision=v, share_clips=allowed)
+                )
+        r = motion_review.assess(self.s, self.facts, None, True)
+        self.assertIn("vision-pending", r["issues"])
+
+    def test_detect_split_even_when_visual_reviewer_misses_it(self):
+        self.facts["cursor"]["consecutive"] = 3
+        self.assertIn(
+            "native-pointer",
+            motion_review.assess(self.s, self.facts, self.answer, True)["edits"],
+        )
+
+    def test_post_click_feedback_is_not_a_second_pointer(self):
+        self.answer.update(pointer="split")
+        r = motion_review.assess(self.s, self.facts, self.answer, True)
+        self.assertEqual(r["conflicts"], ["normal-post-click-ripple"])
+        self.assertNotIn("native-pointer", r["edits"])
+        self.answer.update(frame=33)
+        self.assertIn(
+            "pointer-split",
+            motion_review.assess(self.s, self.facts, self.answer, True)["issues"],
+        )
+
+    def test_trim_only_idle_time_to_keep_reading_window(self):
+        r = motion_review.assess(self.s, self.facts, self.answer, True)
+        self.assertEqual(r["readFrames"], 8)
+        shot = {
+            "camera": {"mode": "follow"},
+            "lead": 1.55,
+            "index": 3,
+            "masks": [[1, 2, 15, 10]],
+        }
+        motion_review.revised(shot, self.s, r)
+        self.assertEqual(shot["lead"], 1)
+        self.assertTrue(shot["camera"]["gentle"])
+        self.assertEqual(shot["masks"], [[1, 2, 15, 10]])
+        self.s["camera"]["path"][3][1] = 30
+        motion_review.revised(shot, self.s, r)
+        self.assertEqual(shot["camera"]["mode"], "window")
+
+    def test_lost_context_reverts_to_full_window(self):
+        self.answer.update(zoom="lost_context")
+        r = motion_review.assess(self.s, self.facts, self.answer, True)
+        shot = {"camera": {"mode": "follow"}, "lead": 1.45}
+        motion_review.revised(shot, self.s, r)
+        self.assertEqual(shot, {"camera": {"mode": "window"}, "lead": 1.45})
+
+    def test_unverifiable_click_and_speech_cannot_pass(self):
+        self.facts["cursor"]["ringTrace"] = []
+        self.facts["audio"]["voice"] = None
+        self.facts["caption"]["missing"] = 4
+        self.facts["audio"]["effect"] = {"ms": 85, "correlation": 0.92}
+        r = motion_review.assess(self.s, self.facts, self.answer, True)
+        self.assertTrue(
+            {
+                "click-unconfirmed",
+                "voice-unresolved",
+                "caption-timing",
+                "effect-lag",
+            }.issubset(r["issues"])
+        )
+
+    def test_audio_correlation_and_drift(self):
+        import numpy as np
+        from motion_metrics import offset
+
+        wave = np.random.default_rng(9).normal(size=42000)
+        measured = offset(np.pad(wave, (7200, 0)), wave, 5000, 26000)
+        self.assertEqual(measured["ms"], 150.0)
+        self.assertIsNone(offset(wave, np.zeros_like(wave), 5000, 26000))
+        row = {"measured": {"audio": {"voice": measured, "mix": measured}}}
+        self.assertEqual(motion_review.uniform_delay([row, row]), 150)
+        self.assertIsNone(motion_review.uniform_delay([row, {"measured": self.facts}]))
+
+    def test_source_movement_and_abrupt_visual_jump(self):
+        from motion_metrics import continuity
+
+        trace = {"tipTrace": [[n, 0, 2, 0.9, 0] for n in range(15)]}
+        raw = {n: [n * 3, 0] for n in range(15)}
+        self.assertFalse(continuity(trace, raw, 14)["outliers"])
+        trace["tipTrace"][9][1] = 100
+        self.assertEqual(continuity(trace, raw, 14)["outliers"], [9, 10])
+
+    def test_tiny_clip_does_not_invent_a_ring(self):
+        import numpy as np
+        from motion_metrics import detect_pointer, guide_pixels
+
+        tile = np.zeros((128, 128, 3), np.uint8)
+        self.assertEqual(guide_pixels(tile, 130), 0)
+        self.assertIsNone(detect_pointer(tile, 5))
+        import cv2
+
+        cv2.circle(tile, (64, 64), 29, (246, 100, 60), 3)
+        self.assertGreater(guide_pixels(tile, 29), 0.8)
+
+    def test_weak_flow_does_not_pass_as_smooth_zoom(self):
+        self.facts["zoom"][0].update(tracked=3)
+        self.assertIn(
+            "zoom-unresolved",
+            motion_review.assess(self.s, self.facts, self.answer, True)["issues"],
+        )
+        self.facts["zoom"][0].update(tracked=20, reverse=4)
+        self.assertIn(
+            "zoom-direction",
+            motion_review.assess(self.s, self.facts, self.answer, True)["issues"],
+        )
 
 
 if __name__ == "__main__":

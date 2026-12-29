@@ -377,6 +377,9 @@ def main():
     v.add_argument("target", nargs="?", type=Path)
     v.add_argument("--hf")
     v.add_argument("--refine", action="store_true")
+    import motion_review
+
+    motion_review.arguments(cmd)
     cmd.add_parser("plan")
     cmd.add_parser("build").add_argument("--tts")
     r = cmd.add_parser("render")
@@ -400,6 +403,8 @@ def main():
         return direct(args)
     cfg = read(Path("project.json"))
     Path("audit").mkdir(exist_ok=True)
+    if args.cmd == "review-motion":
+        return motion_review.review_motion(cfg, args)
     if args.cmd == "verify-visual":
         from visual_review import verify_visual
 

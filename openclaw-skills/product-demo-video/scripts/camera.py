@@ -114,6 +114,7 @@ def animate(shot, scale):
     if not shot.get("motion") or not cam["moves"]:
         return ""
     steps = []
+    extra = ',".desk .src","power1.inOut"' if cam.get("gentle") else ""
     start, end, back, finish = [f / 30 for f in cam["moves"]]
     z, x, y = cam["target"]
     require(
@@ -121,7 +122,7 @@ def animate(shot, scale):
         "Invalid camera",
     )
     steps.append(
-        f"pan({start:.6f},{scale * z},{-x * scale * z},{-y * scale * z},{end - start:.6f});"
+        f"pan({start:.6f},{scale * z},{-x * scale * z},{-y * scale * z},{end - start:.6f}{extra});"
     )
-    steps.append(f"pan({back:.6f},{scale},0,0,{finish - back:.6f});")
+    steps.append(f"pan({back:.6f},{scale},0,0,{finish - back:.6f}{extra});")
     return "\n".join(steps)
