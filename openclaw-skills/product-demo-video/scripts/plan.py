@@ -162,7 +162,17 @@ def make_plan(rows, timing, limit):
             d = Path("clipy") / q["take"]
             _, stat, events = source(d)
             e = events[q["index"]]
-            cut = round(e["down"] * 0.03) - round(q.get("lead", 1.0) * 30)
+            lead = round(q.get("lead", 1.0) * 30)
+            if q.get("fitLead"):
+                # Leave reading time after an input settles. Never move the actual click.
+                after = round(q["evidence"]["pts"] * 0.03) - round(e["down"] * 0.03)
+                room = end - start - after
+                lead = min(lead, max(10, room - 18))
+                require(
+                    room - lead >= 12, "Allow more time to see the result: " + q["id"]
+                )
+                item["actualLeadFrames"] = lead
+            cut = round(e["down"] * 0.03) - lead
             last = cut + end - start
             require(
                 cut >= 0 and last <= round(stat["duration"] * 0.03) + 2,
@@ -183,6 +193,20 @@ def make_plan(rows, timing, limit):
                 "Evidence outside motion shot: " + q["id"],
             )
             item["sourceFirst"] = cut
+            if q.get("camera"):
+                from camera import schedule
+
+                schedule(item, e)
+            if "holdAfterMs" in q:
+                ms = q["holdAfterMs"]
+                require(
+                    ms >= max(e["up"] + 500, q["evidence"]["pts"])
+                    and any(t["pts"] == ms for t in e["samples"]),
+                    "Only hold a real post-click observation",
+                )
+                hold = round(ms * 0.03)
+                if hold + 1 < last:
+                    item["holdFrame"] = hold
         plan.append(item)
     return plan
 
@@ -223,11 +247,14 @@ def media(item, assets):
             return
         count = item["stop"] - item["first"]
         cut = item["sourceFirst"]
+        live = min(count, item.get("holdFrame", cut + count - 1) + 1 - cut)
         args = ["-i", file]
         chain = [
-            f"trim=start_frame={cut}:end_frame={cut + count}",
+            f"trim=start_frame={cut}:end_frame={cut + live}",
             "setpts=PTS-STARTPTS",
         ]
+        if live < count:
+            chain.append(f"tpad=stop_mode=clone:stop={count - live}")
         tail = [
             "-frames:v",
             str(count),

@@ -18,7 +18,7 @@ for file in CommandLine.arguments.dropFirst() {
         let b=o.boundingBox
         rows.append(["s":rec.string,"c":rec.confidence,"x":b.minX,"y":1-b.maxY,"w":b.width,"h":b.height])
       }
-      try JSONSerialization.data(withJSONObject:rows,options:[]).write(to:out)
+      try JSONSerialization.data(withJSONObject:rows,options:[.sortedKeys]).write(to:out)
     } catch {print(error); exit(1)}
   }
 }

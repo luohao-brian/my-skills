@@ -17,7 +17,7 @@ def save(file, data):
     )
 
 
-def ingest(names):
+def ingest(names, defer_pointer=False):
     for name in names:
         require(re.fullmatch(r"[A-Za-z0-9_-]+", name), "Invalid take name")
         d = Path("clipy") / name
@@ -39,7 +39,7 @@ def ingest(names):
             == sha(Path(prefix + ".cursor.json")),
             "Use a fresh take name for changed inputs",
         )
-        if not (d / "cursor.json").exists():
+        if not defer_pointer and not (d / "cursor.json").exists():
             sp.run(
                 [
                     "node",
@@ -185,7 +185,9 @@ def compile_project(cfg, tts, dry):
         ids.add(q["id"])
         require(
             q.get("title")
-            and (q.get("layout", "top") in ("hero", "top", "proof", "side")),
+            and (
+                q.get("layout", "top") in ("hero", "top", "proof", "side", "workspace")
+            ),
             "Check title and layout",
         )
         require(
@@ -253,6 +255,8 @@ def compile_project(cfg, tts, dry):
                     *p.glob("compositions/*.html"),
                     *assets.glob("*"),
                     Path("audit/master.wav"),
+                    Path("audit/plan.json"),
+                    Path("audit/timing.json"),
                 ]
                 if u.is_file() and not u.name.startswith(".")
             },
@@ -352,7 +356,27 @@ def release(cfg, hf, target):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     cmd = p.add_subparsers(dest="cmd", required=True)
-    cmd.add_parser("ingest").add_argument("names", nargs="+")
+    ing = cmd.add_parser("ingest")
+    ing.add_argument("names", nargs="+")
+    ing.add_argument("--defer-pointer", action="store_true")
+    observe = cmd.add_parser("observe", help="Build local evidence before scripting")
+    observe.add_argument("names", nargs="*")
+    observe.add_argument(
+        "--probe", action="store_true", help="Rescan and fill long gaps"
+    )
+    a = cmd.add_parser("draft", help="Bind intent.json to verified action evidence")
+    a.add_argument(
+        "--write",
+        action="store_true",
+        help="Manage project.json without replacing manual edits",
+    )
+    for key in ("voice", "click", "music", "chime", "logoSound"):
+        a.add_argument("--" + key)
+    a.add_argument("--speed", type=float)
+    v = cmd.add_parser("verify-visual", help="Review a 4K proof or an encoded edit")
+    v.add_argument("target", nargs="?", type=Path)
+    v.add_argument("--hf")
+    v.add_argument("--refine", action="store_true")
     cmd.add_parser("plan")
     cmd.add_parser("build").add_argument("--tts")
     r = cmd.add_parser("render")
@@ -365,9 +389,21 @@ def main():
         "Use a separate task workspace",
     )
     if args.cmd == "ingest":
-        return ingest(args.names)
+        return ingest(args.names, args.defer_pointer)
+    if args.cmd == "observe":
+        from observations import observe
+
+        return observe(args.names, args.probe)
+    if args.cmd == "draft":
+        from director import direct
+
+        return direct(args)
     cfg = read(Path("project.json"))
     Path("audit").mkdir(exist_ok=True)
+    if args.cmd == "verify-visual":
+        from visual_review import verify_visual
+
+        return verify_visual(cfg, args)
     if args.cmd in ("plan", "build"):
         compile_project(cfg, getattr(args, "tts", None), args.cmd == "plan")
     elif args.cmd == "render":

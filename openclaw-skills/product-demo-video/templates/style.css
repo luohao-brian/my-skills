@@ -196,3 +196,20 @@ em {
   opacity: 0.94;
   border-radius: 16px;
 }
+
+.label.context {
+  font-size: 160px;
+}
+.guide {
+  position: absolute;
+  left: -52px;
+  top: -52px;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+  background: rgba(70, 122, 252, .12);
+  border: 5px solid rgba(55, 104, 246, .78);
+  box-shadow: 0 0 0 3px rgba(255,255,255,.78), 0 3px 16px rgba(21,67,176,.16);
+}

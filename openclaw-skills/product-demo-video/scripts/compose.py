@@ -59,6 +59,27 @@ const tap=(s,t)=>{tl.set(q(s),{scale:.2,opacity:0},0);tl.to(q(s),{scale:.44,opac
 """
 
 
+def zone_for(shot):
+    sub = shot.get("sub")
+    return {
+        "side": (1540, 330, 2080, 1440),
+        "hero": (290, 775, 3260, 980),
+        "top": (245, 595 if sub else 524, 3350, 1245 if sub else 1320),
+        "proof": (190, 355, 3460, 1510),
+        "workspace": (130, 250, 3580, 1640),
+    }[shot.get("layout", "top")]
+
+
+def viewport(shot):
+    left, top, width, height = zone_for(shot)
+    px, py = shot.get("padding", (0, 0))
+    w, h = shot["crop"][2] + 2 * px, shot["crop"][3] + 2 * py
+    scale = min(width / w, height / h)
+    a, b = round(scale * w), round(scale * h)
+    l, r = round(left + (width - a) / 2), round(top + (height - b) / 2)
+    return (l, r, a, b), scale
+
+
 def build(D, cfg, rows, timing):
     plan = {x["id"]: x for x in rows}
     (D / "compositions").mkdir(exist_ok=True)
@@ -112,27 +133,30 @@ def build(D, cfg, rows, timing):
         layout = row.get("layout", "top")
         if layout == "side":
             label = head(155, 850, 1310, title, sub)
-            zone = (1540, 330, 2080, 1440)
         elif layout == "hero":
             label = head(165, 218, 3510, title, sub, main=True)
-            zone = (290, 775, 3260, 980)
         elif layout == "top":
             label = head(185, 175 if sub else 205, 3470, title, sub)
-            zone = (245, 595 if sub else 524, 3350, 1245 if sub else 1320)
+        elif layout == "workspace":
+            label = head(180, 32, 3480, title, key="context")
         elif layout == "proof":
             label = head(200, 90, 3440, title)
-            zone = (190, 355, 3460, 1510)
         else:
             raise ValueError("Unknown layout")
-        left, top, width, height = zone
-        scale = min(width / w, height / h)
-        a, b = round(scale * w), round(scale * h)
-        l, r = round(left + (width - a) / 2), round(top + (height - b) / 2)
+        (l, r, a, b), scale = viewport(row)
         panel = ui(name, l, r, a, b, w, h, vid=sec(d) if row.get("motion") else 0)
         js = 'lead(".label",.36);' if i else ""
-        if i:
+        if i and not row.get("camera"):
             js += 'tl.fromTo(q(".desk"),{y:29},{y:0,duration:.48,ease:"power3.out"},0);'
-        if row.get("reveal"):
+        if row.get("camera"):
+            from camera import animate
+
+            guide, motion = animate(row, scale)
+            panel = ui(
+                name, l, r, a, b, w, h, guide, sec(d) if row.get("motion") else 0
+            )
+            js += motion
+        elif row.get("reveal"):
             fcx, fcy, z = row["reveal"]
             require(
                 row.get("motion") and 0 <= fcx <= 1 and 0 <= fcy <= 1 and 1 <= z <= 2.6,

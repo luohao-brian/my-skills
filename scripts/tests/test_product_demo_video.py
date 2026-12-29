@@ -10,10 +10,14 @@ from unittest.mock import patch
 
 K = Path(__file__).resolve().parents[2] / "openclaw-skills/product-demo-video"
 sys.path.insert(0, str(K / "scripts"))
+import camera
 import compose
+import director
 import inspect_take
+import observations
 import plan
 import sound
+import visual_review
 from PIL import Image
 
 
@@ -175,6 +179,60 @@ class DemoCase(unittest.TestCase):
             [(i["first"], i["stop"]) for i in result], [(0, 150), (150, 300)]
         )
 
+    def test_detect_page_with_click_strip(self):
+        frame = Image.new("RGB", (480, 240), "white")
+        frame.paste("navy", (110, 20, 430, 200))
+        rows = [{"box": [130, 45, 200, 20]}]
+        self.assertEqual(director.page_geometry(frame, rows), [110, 20, 320, 180])
+        self.assertEqual(
+            director.page_geometry(frame, rows, [37, 60]), [0, 20, 430, 180]
+        )
+        with self.assertRaises(ValueError):
+            director.page_geometry(frame, rows, [37, 5])
+
+    def test_reject_blank_or_thumbnail_page(self):
+        frame = Image.new("RGB", (480, 240), "white")
+        rows = [{"box": [5, 30, 20, 18]}]
+        with self.assertRaises(ValueError):
+            director.page_geometry(frame, rows)
+        frame.paste("navy", (110, 20, 430, 200))
+        with self.assertRaises(ValueError):
+            director.page_geometry(frame, rows)
+
+    def test_panel_boundary_and_post_click_hold(self):
+        label = {"text": "ready", "box": [105, 100, 60, 20]}
+        below = {"text": "next", "box": [110, 138, 120, 20]}
+        f = {"pts": 1100, "rows": [label, below], "blocked": False}
+        e = {"up": 200, "point": [120, 105], "frames": [f, dict(f, pts=1800, rows=[])]}
+        s = {"role": "action", "anchor": "ready", "quote": ["ready"]}
+        crop = director.frame_panel([label], e, f, [640, 360], "action")
+        self.assertTrue(120 <= crop[1] + crop[3] < 138)
+        self.assertEqual(director.hold_until_change(s, e, f, crop), 1100)
+        e["up"] = 930
+        self.assertIsNone(director.hold_until_change(s, e, f, crop))
+
+    def test_fit_lead_to_narration(self):
+        q = {
+            "id": "input",
+            "lines": [["test", "test"]],
+            "take": "sample",
+            "index": 0,
+            "motion": True,
+            "fitLead": True,
+            "lead": 1.0,
+            "evidence": {"pts": 4700},
+        }
+        e = {"down": 2000, "index": 0}
+        timing = {"captions": [[0, 109, "test"]]}
+        with patch.object(plan, "source", return_value=(None, {"duration": 6500}, [e])):
+            row = plan.make_plan([q], timing, 109)[0]
+            self.assertEqual(row["actualLeadFrames"], 10)
+            self.assertEqual(row["sourceFirst"] + row["cues"][0]["frame"], 60)
+            with self.assertRaisesRegex(ValueError, "Allow more time"):
+                plan.make_plan([q], timing, 95)
+            with self.assertRaisesRegex(ValueError, "Evidence outside"):
+                plan.make_plan([dict(q, fitLead=False)], timing, 109)
+
     def test_intent_ambiguity(self):
         # Same phrase is visible after entering text and after sending it.
         from unittest.mock import patch
@@ -211,6 +269,244 @@ class DemoCase(unittest.TestCase):
                 plan.resolve(self.row)
             self.assertEqual(plan.resolve(dict(self.row, before=["项目"]))["index"], 1)
             self.assertEqual(plan.resolve(dict(self.row, new=["项目"]))["index"], 0)
+
+
+class EditorialCase(unittest.TestCase):
+    def setUp(self):
+        self.s = {
+            "id": "trial",
+            "title": "目标金额",
+            "role": "answer",
+            "quote": ["目标1800元", "等待确认"],
+            "anchor": "目标1800元",
+            "spoken": "等待确认。",
+            "caption": "等待确认",
+        }
+        self.intent = {
+            "project": "show",
+            "title": "演示",
+            "premise": "复核",
+            "duration": 12,
+            "outro": 0,
+            "scenes": [self.s],
+        }
+        self.rows = [
+            {"text": t, "box": b}
+            for t, b in [
+                ("目标1800元", [400, 430, 150, 30]),
+                ("等待确认", [400, 470, 140, 30]),
+            ]
+        ]
+        self.frames = [
+            {
+                "tag": str(i),
+                "pts": i * 800,
+                "hash": "fake",
+                "rows": self.rows if i >= 2 else [],
+                "pending": i == 1,
+                "blocked": False,
+                "receipt": "",
+            }
+            for i in range(4)
+        ]
+        self.e = {
+            "ref": "a" * 14,
+            "kind": "response_candidate",
+            "index": 0,
+            "frames": self.frames,
+            "point": [103, 200],
+            "down": 999,
+            "up": 1140,
+        }
+        self.d = {
+            "name": "trial",
+            "video": "video",
+            "size": [1200, 800],
+            "events": [self.e],
+        }
+
+    def test_auto_locates(self):
+        cfg, trace = director.compile_intent(self.intent, [self.d])
+        shot = cfg["shots"][0]
+        self.assertEqual(shot["take"], "trial")
+        self.assertTrue(all(n % 2 == 0 for n in shot["crop"]))
+        self.assertEqual(trace[0]["pts"], 2400)
+        self.assertLessEqual(shot["crop"][0], 400)
+        self.assertGreaterEqual(shot["crop"][0] + shot["crop"][2], 550)
+
+    def test_no_editor_coordinates_or_manual_bypass(self):
+        for key in ("verified", "take", "crop", "index", "sample", "isolate"):
+            with self.assertRaises(ValueError):
+                director.validate_intent(
+                    dict(self.intent, scenes=[dict(self.s, **{key: "bad"})])
+                )
+
+    def test_denies_duplicate_evidence(self):
+        with self.assertRaisesRegex(ValueError, "2 eligible"):
+            director.compile_intent(self.intent, [self.d, self.d])
+
+    def test_only_distinct_submit_cluster(self):
+        q = dict(self.s, role="submit")
+        repeated = {"text": self.rows[0]["text"], "box": [450, 60, 90, 30]}
+        self.assertEqual(director.group(q, [repeated, *self.rows])[0], self.rows[0])
+        repeated["box"][1] = 415
+        self.assertEqual(director.group(q, [repeated, *self.rows]), [])
+
+    def test_clipped_observation_is_not_proof(self):
+        q = {"s": "已完成", "x": -0.002, "y": 0.1, "w": 0.2, "h": 0.05}
+        good = {**q, "s": "处理中", "x": 0.25}
+        rows = observations.blocks([q, good], 3840, 2160)
+        self.assertEqual([r["text"] for r in rows], ["处理中"])
+
+    def test_no_stale_reply(self):
+        self.frames[0]["rows"] = self.rows
+        self.assertIsNone(director.pick(self.s, self.e))
+
+    def test_no_pending_reply(self):
+        self.frames[-1]["pending"] = True
+        self.assertIsNone(director.pick(self.s, self.e))
+
+    def test_no_cross_row(self):
+        self.assertFalse(director.same_row(self.rows, self.s["quote"]))
+        self.rows[1]["box"] = [670, 430, 140, 30]
+        self.assertEqual(len(director.same_row(self.rows, self.s["quote"])), 2)
+
+    def test_numeric_boundaries(self):
+        self.assertFalse(observations.match("11800元", "1800"))
+        self.assertFalse(observations.match("1800.25元", "1800"))
+        self.assertTrue(observations.match("1,800元", "1800"))
+
+    def test_draft_not_executed(self):
+        self.s["caption"] = "对方已同意，已成交"
+        with self.assertRaisesRegex(ValueError, "receipt review"):
+            director.validate_intent(self.intent)
+
+    def test_unchanged_receipt(self):
+        self.e["kind"] = "unchanged_receipt"
+        self.assertIsNone(director.pick(dict(self.s, role="receipt"), self.e))
+
+    def test_no_caption_leakage(self):
+        overlay = [
+            {"text": "目标1800元", "box": [700, 1990, 600, 80]},
+            {"text": "等待确认", "box": [400, 90, 510, 170]},
+        ]
+        result = visual_review.inspect(
+            overlay, {"layout": "proof", "title": "等待确认"}, self.s, "目标1800元"
+        )
+        self.assertTrue(result["caption"])
+        self.assertEqual(result["missing"], self.s["quote"])
+
+    def test_fallback_removes_only_zoom(self):
+        cfg = {"shots": [{"id": "trial", "focus": [0.5, 0.5, 2]}]}
+        trace = [{"id": "trial", "mark": [4, 4, 40, 60]}]
+        bad = {"shots": [{"id": "trial", "missing": ["条件"], "privacy": False}]}
+        self.assertEqual(visual_review.repair(cfg, trace, bad), ["trial"])
+        self.assertNotIn("focus", cfg["shots"][0])
+        self.assertIn("mark", cfg["shots"][0])
+        self.assertFalse(visual_review.repair(cfg, trace, bad))
+
+    def test_full_window_is_explicit(self):
+        self.s.update(camera="window")
+        cfg, trace = director.compile_intent(self.intent, [self.d])
+        shot = cfg["shots"][0]
+        self.assertEqual(shot["crop"], [0, 0, *self.d["size"]])
+        self.assertEqual(shot["crop"], trace[0]["crop"])
+        self.assertEqual(
+            (shot["layout"], camera.animate(shot, 1)), ("workspace", ("", ""))
+        )
+        self.s.update(camera="follow")
+        with self.assertRaises(ValueError):
+            director.compile_intent(self.intent, [self.d])
+        self.s.update(role="action", emphasis="detail")
+        with self.assertRaises(ValueError):
+            director.compile_intent(self.intent, [self.d])
+
+    def test_fit_preserves_the_result_at_both_edges(self):
+        for x, y in [(0, 0), (1130, 770), (600, 400)]:
+            z, left, top = camera.fit(self.d["size"], [{"box": [x, y, 70, 30]}])
+            self.assertTrue(1 < z <= 2.05)
+            self.assertTrue(0 <= left <= x and x + 70 <= left + 1200 / z <= 1200)
+            self.assertTrue(0 <= top <= y and y + 30 <= top + 800 / z <= 800)
+
+    def test_fixed_link_does_not_cover_evidence(self):
+        scene = dict(self.s, camera="window")
+        f = {
+            "rows": [
+                {"text": "https://example.com/doc", "box": [410, 430, 120, 25]},
+                {"text": "a/b", "box": [410, 460, 50, 22]},
+            ]
+        }
+        self.assertEqual(len(camera.links(f, self.d["size"])), 1)
+        self.assertGreaterEqual(sum(camera.links(f, self.d["size"])[0][1::2]), 482)
+        with self.assertRaises(ValueError):
+            camera.configure(scene, self.d, self.e, f, self.rows)
+
+    def test_click_uses_native_path_and_never_moves_the_frame_before_press(self):
+        event = {"down": 1000, "x": 600, "y": 400}
+        points = [
+            {"cx": 0.5, "cy": 0.5, "timeMs": ms, "cursorVisible": ms != 900}
+            for ms in (0, 900, 1000, 1100)
+        ]
+        with self.assertRaises(ValueError):
+            camera.track(points[:-2], event, 0, 30, self.d["size"])
+        self.assertEqual(
+            camera.track(points, event, 0, 30, self.d["size"]),
+            [[0, 600, 400], [30, 600, 400]],
+        )
+        for length, expect in [(95, []), (120, [36, 57, 98, 117])]:
+            shot = {
+                "id": "trial",
+                "first": 100,
+                "stop": 100 + length,
+                "sourceFirst": 0,
+                "take": "trial",
+                "cues": [{"frame": 130}],
+                "motion": True,
+                "crop": [0, 0, 1200, 800],
+                "camera": {"mode": "follow", "target": [2, 0, 0]},
+            }
+            with patch("camera.read", return_value=points):
+                camera.schedule(shot, event)
+            self.assertEqual(shot["camera"]["moves"], expect)
+            guide, motion = camera.animate(shot, 1)
+            self.assertIn('class="guide"', guide)
+            self.assertEqual(motion.count("pan("), 2 if expect else 0)
+            if expect:
+                self.assertIn("pan(1.200000,", motion)
+
+    def test_follow_can_restore_window_without_changing_click_or_mask(self):
+        shot = {
+            "id": "trial",
+            "camera": {"mode": "follow"},
+            "masks": [[2, 2, 4, 4]],
+            "index": 7,
+        }
+        trace = [{"id": "trial"}]
+        bad = {"id": "trial", "missing": ["条件"], "privacy": True}
+
+        def repair():
+            return visual_review.repair({"shots": [shot]}, trace, {"shots": [bad]})
+
+        self.assertFalse(repair())
+        bad["privacy"] = False
+        self.assertEqual(repair(), ["trial"])
+        self.assertFalse(repair())
+        self.assertEqual(
+            (shot["index"], shot["masks"], shot["camera"]["mode"]),
+            (7, [[2, 2, 4, 4]], "window"),
+        )
+
+    def test_retain_unmanaged_file(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path.cwd()
+            try:
+                os.chdir(path)
+                Path("project.json").write_text("old")
+                with self.assertRaisesRegex(ValueError, "Preserve"):
+                    director.write_project({})
+                self.assertEqual(Path("project.json").read_text(), "old")
+            finally:
+                os.chdir(root)
 
 
 if __name__ == "__main__":

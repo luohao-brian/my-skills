@@ -111,7 +111,7 @@ def grab(video, ms, path):
     require(path.is_file(), "No decoded frame")
 
 
-def scan(folder, ocr=False):
+def scan(folder, ocr=False, *, extra=False):
     d = Path(folder)
     video, _stat, clicks = validate(d)
     pts = [
@@ -155,6 +155,12 @@ def scan(folder, ocr=False):
             for t in (300, 900, 1600, 2600, 4200)
             if c["up"] + t < end
         ]
+        if extra and end > c["up"] + 5500:
+            # Fill silent waits without making "last" synonymous with success.
+            step = max(3500, round((end - c["up"]) / 14))
+            offsets = list(range(4200 + step, int(end - c["up"]) - 1100, step))
+            offsets.append(int(end - c["up"] - 850))
+            after.extend(sample(i, t, c["up"] + t) for t in offsets)
         if end > c["up"] + 160:
             after.append(sample(i, "last", end))
         changed = None

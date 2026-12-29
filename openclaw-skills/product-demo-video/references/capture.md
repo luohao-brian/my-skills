@@ -18,7 +18,7 @@ python3 {baseDir}/scripts/capture.py recordly/take01 \
 
 ## 建立一次性工作副本
 
-设置 `RECORDLY_ROOT`、`CLIPY_ROOT` 为受信任、已构建的本机源码目录。使用与桌面匹配的 Recordly，包含 Vite、Playwright 和 public/wasm。令 `HYPERFRAMES_BROWSER_PATH` 指向本机 Chrome 可执行文件，或使用已安装的 Playwright Chromium。Clipy 需要 cli/src/local/pipeline.ts 和 desktop/node_modules/.bin/esbuild。优先由各自仓库提供这些依赖。仅安装桌面应用时，先核实是否有相同能力的受支持接口。
+设置 `RECORDLY_ROOT`、`CLIPY_ROOT` 为受信任、已构建的本机源码目录。使用与桌面匹配的 Recordly，包含 Vite、Playwright 和 public/wasm。令 `HYPERFRAMES_BROWSER_PATH` 指向受信任的独立 Playwright headless shell，或使用 Playwright 自带的兼容浏览器。遵循工作区的浏览器限制。Clipy 需要 cli/src/local/pipeline.ts 和 desktop/node_modules/.bin/esbuild。优先由各自仓库提供这些依赖。仅安装桌面应用时，先核实是否有相同能力的受支持接口。
 
 ```bash
 python3 {baseDir}/scripts/demo.py ingest take01

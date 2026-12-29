@@ -1,0 +1,191 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "title",
+    "premise",
+    "duration",
+    "outro",
+    "scenes"
+  ],
+  "properties": {
+    "project": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]+$"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "premise": {
+      "type": "string",
+      "minLength": 1
+    },
+    "duration": {
+      "type": "integer",
+      "minimum": 8
+    },
+    "outro": {
+      "type": "number",
+      "minimum": 0
+    },
+    "scenes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "role",
+          "anchor",
+          "quote",
+          "title",
+          "spoken",
+          "caption"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-zA-Z][a-zA-Z0-9_-]*$"
+          },
+          "role": {
+            "enum": [
+              "view",
+              "input",
+              "submit",
+              "action",
+              "answer",
+              "receipt",
+              "table",
+              "failure"
+            ]
+          },
+          "anchor": {
+            "type": "string",
+            "minLength": 1
+          },
+          "quote": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 1,
+            "maxItems": 20,
+            "uniqueItems": true
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1
+          },
+          "spoken": {
+            "type": "string",
+            "pattern": "[。？]$"
+          },
+          "caption": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 41
+          },
+          "sub": {
+            "type": "string",
+            "minLength": 1
+          },
+          "ref": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{14}$"
+          },
+          "emphasis": {
+            "enum": [
+              "auto",
+              "detail",
+              "plain",
+              "page"
+            ]
+          },
+          "row": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "minItems": 2,
+            "maxItems": 10
+          },
+          "camera": {
+            "enum": [
+              "window",
+              "follow"
+            ]
+          }
+        },
+        "if": {
+          "properties": {
+            "role": {
+              "const": "table"
+            }
+          }
+        },
+        "then": {
+          "required": [
+            "row"
+          ]
+        },
+        "else": {
+          "not": {
+            "required": [
+              "row"
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "required": [
+                "camera"
+              ]
+            },
+            "then": {
+              "properties": {
+                "emphasis": {
+                  "const": "plain"
+                }
+              },
+              "not": {
+                "required": [
+                  "sub"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "camera"
+              ],
+              "properties": {
+                "camera": {
+                  "const": "follow"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "role": {
+                  "enum": [
+                    "action",
+                    "input",
+                    "submit"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
