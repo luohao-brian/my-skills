@@ -109,42 +109,19 @@ def schedule(item, event):
 
 
 def animate(shot, scale):
-    """A blue guide leads into the original Recordly click ripple in the same coordinates."""
+    """Use Recordly for the visible cursor and ripple. Raw motion is for audit only."""
     cam = shot["camera"]
-    if not shot.get("motion"):
-        return "", ""
-    guide = '<div class="guide"></div>'
+    if not shot.get("motion") or not cam["moves"]:
+        return ""
     steps = []
-    path = cam["path"]
-    prior = None
-    for frame, x, y in path:
-        ms = frame / 30
-        if prior is None or frame - prior > 3:
-            if prior is not None:
-                steps.append(
-                    f'tl.set(q(".guide"),{{opacity:0}},{(prior + 1) / 30:.6f});'
-                )
-            steps.append(f'tl.set(q(".guide"),{{x:{x},y:{y},opacity:1}},{ms:.6f});')
-        else:
-            steps.append(
-                f'tl.to(q(".guide"),{{x:{x},y:{y},duration:{(frame - prior) / 30:.6f},ease:"none"}},{prior / 30:.6f});'
-            )
-        prior = frame
-    at = path[-1][0] / 30
-    steps.append(
-        f'tl.to(q(".guide"),{{opacity:0,scale:.55,duration:.16,ease:"power2.in"}},{at:.6f});'
+    start, end, back, finish = [f / 30 for f in cam["moves"]]
+    z, x, y = cam["target"]
+    require(
+        all(math.isfinite(k) for k in (z, x, y)) and 1 <= z <= 2.1 and min(x, y) >= 0,
+        "Invalid camera",
     )
-    if cam["moves"]:
-        start, end, back, finish = [f / 30 for f in cam["moves"]]
-        z, x, y = cam["target"]
-        require(
-            all(math.isfinite(k) for k in (z, x, y))
-            and 1 <= z <= 2.1
-            and min(x, y) >= 0,
-            "Invalid camera",
-        )
-        steps.append(
-            f"pan({start:.6f},{scale * z},{-x * scale * z},{-y * scale * z},{end - start:.6f});"
-        )
-        steps.append(f"pan({back:.6f},{scale},0,0,{finish - back:.6f});")
-    return guide, "\n".join(steps)
+    steps.append(
+        f"pan({start:.6f},{scale * z},{-x * scale * z},{-y * scale * z},{end - start:.6f});"
+    )
+    steps.append(f"pan({back:.6f},{scale},0,0,{finish - back:.6f});")
+    return "\n".join(steps)

@@ -151,11 +151,7 @@ def build(D, cfg, rows, timing):
         if row.get("camera"):
             from camera import animate
 
-            guide, motion = animate(row, scale)
-            panel = ui(
-                name, l, r, a, b, w, h, guide, sec(d) if row.get("motion") else 0
-            )
-            js += motion
+            js += animate(row, scale)
         elif row.get("reveal"):
             fcx, fcy, z = row["reveal"]
             require(

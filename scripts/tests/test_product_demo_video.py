@@ -411,9 +411,7 @@ class EditorialCase(unittest.TestCase):
         shot = cfg["shots"][0]
         self.assertEqual(shot["crop"], [0, 0, *self.d["size"]])
         self.assertEqual(shot["crop"], trace[0]["crop"])
-        self.assertEqual(
-            (shot["layout"], camera.animate(shot, 1)), ("workspace", ("", ""))
-        )
+        self.assertEqual((shot["layout"], camera.animate(shot, 1)), ("workspace", ""))
         self.s.update(camera="follow")
         with self.assertRaises(ValueError):
             director.compile_intent(self.intent, [self.d])
@@ -468,8 +466,9 @@ class EditorialCase(unittest.TestCase):
             with patch("camera.read", return_value=points):
                 camera.schedule(shot, event)
             self.assertEqual(shot["camera"]["moves"], expect)
-            guide, motion = camera.animate(shot, 1)
-            self.assertIn('class="guide"', guide)
+            motion = camera.animate(shot, 1)
+            self.assertNotIn(".guide", motion)
+            self.assertNotIn("opacity", motion)
             self.assertEqual(motion.count("pan("), 2 if expect else 0)
             if expect:
                 self.assertIn("pan(1.200000,", motion)
