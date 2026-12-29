@@ -5,6 +5,7 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
+import tempfile
 import threading
 import unittest
 from unittest.mock import patch
@@ -21,142 +22,84 @@ SPEC.loader.exec_module(KNOWLEDGE_QUERY)
 
 
 class RecordingHandler(BaseHTTPRequestHandler):
-    requests: list[dict[str, object]] = []
-
-    def _reply(self) -> None:
-        if self.path == "/api/knowledge/ontology/concepts?query=DDPM&limit=20":
-            value = {"nodes": [
-                {"node_id": "ai:ddpm", "kind": "concept", "label": "Diffusion Model", "aliases": ["DDPM", "扩散模型"]},
-            ]}
-        elif self.path.startswith("/api/knowledge/ontology/concepts/ai:ddpm"):
-            value = {"focus": {"id": "ai:ddpm", "label": "Diffusion Model"}, "nodes": [], "edges": []}
-        else:
-            value = {"request_id": "req_test", "answer": "ok"}
-        payload = json.dumps(value).encode()
-        self.send_response(200)
+    def do_POST(self):
+        self.server.events.append((self.path, self.headers, json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
+        body = json.dumps(self.server.reply).encode()
+        self.send_response(self.server.status)
         self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Content-Length", str(len(body)))
         self.end_headers()
-        self.wfile.write(payload)
+        self.wfile.write(body)
 
-    def do_POST(self) -> None:  # noqa: N802
-        length = int(self.headers.get("Content-Length", "0"))
-        body = json.loads(self.rfile.read(length))
-        self.__class__.requests.append({
-            "path": self.path,
-            "authorization": self.headers.get("Authorization"),
-            "body": body,
-        })
-        self._reply()
-
-    def do_GET(self) -> None:  # noqa: N802
-        self.__class__.requests.append({
-            "path": self.path,
-            "authorization": self.headers.get("Authorization"),
-            "body": None,
-        })
-        self._reply()
-
-    def log_message(self, format: str, *args: object) -> None:
-        return
+    def log_message(self, *args):
+        pass
 
 
 class KnowledgeQuerySkillTests(unittest.TestCase):
-    def setUp(self) -> None:
-        RecordingHandler.requests = []
+    def setUp(self):
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), RecordingHandler)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
+        self.server.events = []
+        self.server.reply = {"jsonrpc": "2.0", "id": 1, "result": {
+            "structuredContent": {"request_id": "test", "warnings": ["retained"]}}}
+        self.server.status = 200
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.client = KNOWLEDGE_QUERY.WikiMCP(2, port=self.server.server_port)
 
-    def tearDown(self) -> None:
-        self.server.shutdown()
-        self.server.server_close()
-        self.thread.join(timeout=2)
+    def test_all_commands_issue_one_mcp_call_without_backend_credentials(self):
+        cases = [
+            (["query", "推导"], {"question": "推导", "retrieval_mode": "graph_hybrid", "max_citations": 8}),
+            (["retrieve", "DDPM"], {"query": "DDPM", "mode": "hybrid", "limit": 10, "sections_per_article": 3}),
+            (["search", "DDPM", "--mode", "keyword"], {"query": "DDPM", "mode": "keyword", "limit": 10}),
+            (["learning", "DDPM"], {"concept": "DDPM", "node_limit": 40}),
+            (["ontology", "--domain-id", "math", "--full"], {"domain_id": "math", "node_limit": 100, "full": True}),
+            (["article", "article-1"], {"article_id": "article-1"}),
+            (["binding", "article-1"], {"article_id": "article-1"}),
+            (["graph", "article-1", "--no-sources"], {"article_id": "article-1", "include_sources": False}),
+        ]
+        with patch.dict(KNOWLEDGE_QUERY.os.environ, {"MY_KNOWLEDGE_WIKI_API_KEY": "unused",
+                        "MY_KNOWLEDGE_WIKI_API_URL": "https://example.invalid"}):
+            for argv, expected in cases:
+                with self.subTest(argv=argv):
+                    out = KNOWLEDGE_QUERY.execute(KNOWLEDGE_QUERY.build_parser().parse_args(argv), self.client)
+                    self.assertEqual(out, self.server.reply["result"]["structuredContent"])
+                    path, headers, body = self.server.events[-1]
+                    self.assertEqual(path, "/mcp")
+                    self.assertIsNone(headers.get("Authorization"))
+                    self.assertEqual(body["method"], "tools/call")
+                    self.assertEqual(body["params"], {"name": "wiki_" + argv[0], "arguments": expected})
+        self.assertEqual(len(self.server.events), len(cases))
 
-    def client(self):
-        port = self.server.server_address[1]
-        return KNOWLEDGE_QUERY.KnowledgeClient(
-            f"http://127.0.0.1:{port}/api/knowledge", "secret-token", 2,
-        )
+    def test_transport_and_tool_failures_never_fall_back_to_rest(self):
+        for code, reply in [
+            (502, {"jsonrpc": "2.0", "id": 1, "error": {"code": -32000, "message": "backend unavailable"}}),
+            (200, {"jsonrpc": "2.0", "id": 1, "result": {"isError": True}}),
+            (200, {"jsonrpc": "2.0", "id": 2, "result": {"structuredContent": {}}}),
+            (200, {"jsonrpc": "2.0", "id": 1, "result": {"content": []}}),
+            (302, {"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": {}}}),
+        ]:
+            self.server.reply = reply
+            self.server.status = code
+            with self.assertRaises(KNOWLEDGE_QUERY.QueryError):
+                self.client.call("wiki_search", {"query": "test"})
+        self.assertEqual([event[0] for event in self.server.events], ["/mcp"] * 5)
 
-    def test_query_uses_bearer_key_and_current_answers_schema(self) -> None:
-        args = KNOWLEDGE_QUERY.build_parser().parse_args(["query", "DDPM 依赖什么？"])
-        result = KNOWLEDGE_QUERY.execute(args, self.client())
-        self.assertEqual(result["answer"], "ok")
-        request = RecordingHandler.requests[0]
-        self.assertEqual(request["path"], "/api/knowledge/answers")
-        self.assertEqual(request["authorization"], "Bearer secret-token")
-        self.assertEqual(request["body"], {
-            "question": "DDPM 依赖什么？",
-            "retrieval_mode": "graph_hybrid",
-            "max_citations": 8,
-        })
-
-    def test_remote_plain_http_is_rejected(self) -> None:
-        with patch.dict(KNOWLEDGE_QUERY.os.environ, {
-            KNOWLEDGE_QUERY.API_URL_ENV: "http://example.com/api/knowledge",
-            KNOWLEDGE_QUERY.API_KEY_ENV: "secret-token",
-        }, clear=True):
-            with self.assertRaisesRegex(KNOWLEDGE_QUERY.QueryError, "must use HTTPS"):
-                KNOWLEDGE_QUERY.load_config()
-
-    def test_insecure_tls_requires_https_and_is_explicit(self) -> None:
-        with patch.dict(KNOWLEDGE_QUERY.os.environ, {
-            KNOWLEDGE_QUERY.API_URL_ENV: "https://example.com/api/knowledge",
-            KNOWLEDGE_QUERY.API_KEY_ENV: "secret-token",
-            KNOWLEDGE_QUERY.TLS_INSECURE_ENV: "true",
-        }, clear=True):
-            api_url, api_key, insecure_tls = KNOWLEDGE_QUERY.load_config()
-        self.assertEqual(api_url, "https://example.com/api/knowledge")
-        self.assertEqual(api_key, "secret-token")
-        self.assertTrue(insecure_tls)
-
-    def test_insecure_tls_is_disabled_by_default(self) -> None:
-        with patch.dict(KNOWLEDGE_QUERY.os.environ, {
-            KNOWLEDGE_QUERY.API_URL_ENV: "https://example.com/api/knowledge",
-            KNOWLEDGE_QUERY.API_KEY_ENV: "secret-token",
-        }, clear=True):
-            api_url, api_key, insecure_tls = KNOWLEDGE_QUERY.load_config()
-        self.assertEqual(api_url, "https://example.com/api/knowledge")
-        self.assertEqual(api_key, "secret-token")
-        self.assertFalse(insecure_tls)
-
-    def test_explicit_false_keeps_tls_verification_enabled(self) -> None:
-        with patch.dict(KNOWLEDGE_QUERY.os.environ, {
-            KNOWLEDGE_QUERY.API_URL_ENV: "https://example.com/api/knowledge",
-            KNOWLEDGE_QUERY.API_KEY_ENV: "secret-token",
-            KNOWLEDGE_QUERY.TLS_INSECURE_ENV: "false",
-        }, clear=True):
-            _, _, insecure_tls = KNOWLEDGE_QUERY.load_config()
-        self.assertFalse(insecure_tls)
-
-    def test_learning_resolves_concept_and_ontology_maps_to_current_routes(self) -> None:
-        learning_args = KNOWLEDGE_QUERY.build_parser().parse_args(["learning", "DDPM"])
-        learning = KNOWLEDGE_QUERY.execute(learning_args, self.client())
-        self.assertEqual(learning["focus"]["id"], "ai:ddpm")
-        ontology_args = KNOWLEDGE_QUERY.build_parser().parse_args([
-            "ontology", "--domain-id", "mathematics", "--full",
-        ])
-        KNOWLEDGE_QUERY.execute(ontology_args, self.client())
-
-        catalog_request, learning_request, ontology_request = RecordingHandler.requests
-        self.assertEqual(catalog_request["path"], "/api/knowledge/ontology/concepts?query=DDPM&limit=20")
-        self.assertEqual(learning_request["path"], "/api/knowledge/ontology/concepts/ai:ddpm?node_limit=40")
-        self.assertEqual(
-            ontology_request["path"],
-            "/api/knowledge/ontology/map?domain_id=mathematics&node_limit=100&full=true",
-        )
-        self.assertEqual(ontology_request["authorization"], "Bearer secret-token")
-
-    def test_article_binding_and_graph_use_current_resource_routes(self) -> None:
-        for command, expected in (
-            ("article", "/api/knowledge/resources/article-1"),
-            ("binding", "/api/knowledge/resources/article-1/ontology"),
-            ("graph", "/api/knowledge/resources/article-1/graph?include_sources=True"),
-        ):
-            args = KNOWLEDGE_QUERY.build_parser().parse_args([command, "article-1"])
-            KNOWLEDGE_QUERY.execute(args, self.client())
-            self.assertEqual(RecordingHandler.requests[-1]["path"], expected)
+    def test_ssh_uses_loopback_and_pinned_host_without_sourcing_profile(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            profile = Path(tmp) / "server.env"
+            profile.write_text("SERVER_HOST=reader@example.invalid\nOTHER=$(false)\n")
+            cmd = KNOWLEDGE_QUERY.ssh_command(profile, 8080)
+            self.assertEqual(cmd[-4:], ["-W", "127.0.0.1:8080", "--", "reader@example.invalid"])
+            self.assertIn("StrictHostKeyChecking=yes", cmd)
+            self.assertIn("BatchMode=yes", cmd)
+            profile.write_text("SERVER_HOST='-oHostName=other'\n")
+            with self.assertRaises(KNOWLEDGE_QUERY.QueryError):
+                KNOWLEDGE_QUERY.ssh_command(profile, 8080)
+            profile.unlink()
+            with self.assertRaises(KNOWLEDGE_QUERY.QueryError):
+                KNOWLEDGE_QUERY.WikiMCP(1, port=self.server.server_port, profile=profile).call("wiki_ontology", {})
+            self.assertFalse(self.server.events)
 
 
 if __name__ == "__main__":

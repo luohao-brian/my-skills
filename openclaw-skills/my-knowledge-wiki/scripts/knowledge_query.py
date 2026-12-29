@@ -1,117 +1,99 @@
 #!/usr/bin/env python3
-"""Query the read-only codex-rspress-admin Knowledge API."""
+"""Call the private My Knowledge Wiki MCP server over loopback or SSH."""
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
+import math
 import os
-import ssl
+from pathlib import Path
+import re
+import shlex
+import socket
+import subprocess
 import sys
 from typing import Any
-from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
-
-
-API_URL_ENV = "MY_KNOWLEDGE_WIKI_API_URL"
-API_KEY_ENV = "MY_KNOWLEDGE_WIKI_API_KEY"
-TLS_INSECURE_ENV = "MY_KNOWLEDGE_WIKI_TLS_INSECURE"
-LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 
 
 class QueryError(RuntimeError):
-    """A configuration or HTTP failure safe to show without secrets."""
+    """A configuration or MCP failure safe to show without credentials."""
 
 
-def load_config() -> tuple[str, str, bool]:
-    api_url = os.getenv(API_URL_ENV, "").strip().rstrip("/")
-    api_key = os.getenv(API_KEY_ENV, "").strip()
-    if not api_url:
-        raise QueryError(f"missing {API_URL_ENV}")
-    if not api_key:
-        raise QueryError(f"missing {API_KEY_ENV}")
-
-    parsed = urlsplit(api_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise QueryError(f"{API_URL_ENV} must be an absolute HTTP(S) URL")
-    try:
-        parsed.port
-    except ValueError as exc:
-        raise QueryError(f"{API_URL_ENV} has an invalid port: {exc}") from None
-    if parsed.username or parsed.password:
-        raise QueryError(f"{API_URL_ENV} must not contain credentials")
-    if parsed.scheme != "https" and parsed.hostname not in LOCAL_HOSTS:
-        raise QueryError(f"{API_URL_ENV} must use HTTPS for a remote host")
-    if parsed.query or parsed.fragment:
-        raise QueryError(f"{API_URL_ENV} must not contain a query or fragment")
-    insecure_value = os.getenv(TLS_INSECURE_ENV, "").strip().lower()
-    if insecure_value not in {"", "0", "false", "no", "1", "true", "yes"}:
-        raise QueryError(f"{TLS_INSECURE_ENV} must be true or false")
-    insecure_tls = insecure_value in {"1", "true", "yes"}
-    if insecure_tls and parsed.scheme != "https":
-        raise QueryError(f"{TLS_INSECURE_ENV} requires an HTTPS API URL")
-    return api_url, api_key, insecure_tls
+def ssh_command(profile: Path, port: int) -> list[str]:
+    # Only read the two SSH fields. Never source a shell file or run a remote command.
+    fields = {}
+    for line in profile.read_text(encoding="utf-8").splitlines():
+        name, _, raw = line.partition("=")
+        if name in ("SERVER_HOST", "SERVER_SSH_KEY"):
+            values = shlex.split(raw)
+            if len(values) != 1:
+                raise QueryError("invalid MCP SSH profile")
+            fields[name] = values[0]
+    host = fields.get("SERVER_HOST", "")
+    if not re.fullmatch(r"(?:[a-zA-Z0-9_][a-zA-Z0-9_.-]*@)?[a-zA-Z0-9][a-zA-Z0-9.-]*", host):
+        raise QueryError("invalid MCP SSH host")
+    cmd = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+           "-o", "ForwardAgent=no", "-o", "ConnectTimeout=8"]
+    if fields.get("SERVER_SSH_KEY"):
+        key = Path(fields["SERVER_SSH_KEY"]).expanduser()
+        if not key.is_absolute() or not key.is_file():
+            raise QueryError("MCP SSH identity unavailable")
+        cmd.extend(["-i", str(key), "-o", "IdentitiesOnly=yes"])
+    return [*cmd, "-W", f"127.0.0.1:{port}", "--", host]
 
 
-class KnowledgeClient:
-    def __init__(self, api_url: str, api_key: str, timeout: float, insecure_tls: bool = False) -> None:
-        self.api_url = api_url.rstrip("/")
-        self.api_key = api_key
-        self.timeout = timeout
-        self.ssl_context = ssl._create_unverified_context() if insecure_tls else None
+class WikiMCP:
+    """One stateless tools/call request. No public URL, redirects or REST fallback."""
 
-    def request(
-        self,
-        method: str,
-        path: str,
-        *,
-        payload: dict[str, Any] | None = None,
-        query: dict[str, Any] | None = None,
-    ) -> Any:
-        url = self.api_url + path
-        if query:
-            encoded = urlencode({key: value for key, value in query.items() if value is not None})
-            if encoded:
-                url += "?" + encoded
-        body = None if payload is None else json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        request = Request(
-            url,
-            data=body,
-            method=method,
-            headers={
-                "Accept": "application/json",
-                "Authorization": f"Bearer {self.api_key}",
-                "Content-Type": "application/json",
-                "User-Agent": "my-knowledge-wiki-skill/1",
-            },
-        )
+    def __init__(self, timeout: float, port: int = 8080, profile: Path | None = None):
+        self.timeout, self.port, self.profile = timeout, port, profile
+
+    def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                   "params": {"name": name, "arguments": args}}
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=self.timeout)
+        tunnel = None
         try:
-            with urlopen(request, timeout=self.timeout, context=self.ssl_context) as response:
-                raw = response.read().decode("utf-8")
-        except HTTPError as exc:
-            raw = exc.read().decode("utf-8", errors="replace")
-            detail = _problem_detail(raw).replace(self.api_key, "<redacted>")
-            raise QueryError(f"Knowledge API returned HTTP {exc.code}: {detail}") from None
-        except (URLError, TimeoutError) as exc:
-            reason = getattr(exc, "reason", exc)
-            raise QueryError(f"Knowledge API request failed: {reason}") from None
+            if self.profile is not None:
+                cmd = ssh_command(self.profile, self.port)
+                connection.sock, child = socket.socketpair()
+                with child:
+                    connection.sock.settimeout(self.timeout)
+                    tunnel = subprocess.Popen(cmd, stdin=child, stdout=child, stderr=subprocess.DEVNULL)
+            connection.request("POST", "/mcp", json.dumps(message, ensure_ascii=False).encode(), {
+                "Content-Type": "application/json", "Accept": "application/json",
+                "MCP-Protocol-Version": "2026-07-28", "Connection": "close",
+            })
+            response = connection.getresponse()
+            raw = response.read()
+        except (OSError, http.client.HTTPException) as exc:
+            raise QueryError(f"MCP transport failed ({type(exc).__name__})") from None
+        finally:
+            connection.close()
+            if tunnel is not None:
+                try:
+                    tunnel.wait(timeout=1)
+                except subprocess.TimeoutExpired:
+                    tunnel.kill()
+                    tunnel.wait()
         try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            raise QueryError("Knowledge API returned a non-JSON response") from None
-
-
-def _problem_detail(raw: str) -> str:
-    try:
-        value = json.loads(raw)
-    except json.JSONDecodeError:
-        return raw[:300] or "empty response"
-    if isinstance(value, dict):
-        for key in ("detail", "title", "error"):
-            if value.get(key):
-                return str(value[key])[:300]
-    return "request rejected"
+            reply = json.loads(raw)
+        except (ValueError, UnicodeError):
+            raise QueryError(f"MCP HTTP {response.status}: expected JSON-RPC") from None
+        if not isinstance(reply, dict) or reply.get("jsonrpc") != "2.0":
+            raise QueryError("invalid MCP response")
+        error = reply.get("error")
+        if isinstance(error, dict):
+            raise QueryError(f"MCP HTTP {response.status} ({error.get('code')}): {str(error.get('message', ''))[:300]}")
+        result = reply.get("result")
+        if response.status != 200 or reply.get("id") != 1 or not isinstance(result, dict) or result.get("isError"):
+            raise QueryError(f"MCP {name} failed (HTTP {response.status})")
+        data = result.get("structuredContent")
+        if not isinstance(data, dict):
+            raise QueryError("MCP response missing structuredContent")
+        return data
 
 
 def positive_int(minimum: int, maximum: int):
@@ -128,7 +110,7 @@ def add_common(parser: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Query My Knowledge Wiki through the read-only Knowledge API")
+    parser = argparse.ArgumentParser(description="Query My Knowledge Wiki through private MCP tools")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     query = subparsers.add_parser("query", help="answer a question with source citations")
@@ -172,65 +154,27 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def execute(args: argparse.Namespace, client: KnowledgeClient) -> Any:
-    if args.command == "query":
-        return client.request("POST", "/answers", payload={
-            "question": args.question,
-            "retrieval_mode": args.retrieval_mode,
-            "max_citations": args.max_citations,
-        })
-    if args.command in {"retrieve", "search"}:
-        payload: dict[str, Any] = {"query": args.text, "mode": args.mode, "limit": args.limit}
-        if args.command == "retrieve":
-            payload["sections_per_article"] = args.sections_per_article
-        return client.request("POST", f"/{args.command}", payload=payload)
-    if args.command == "learning":
-        catalog = client.request("GET", "/ontology/concepts", query={"query": args.concept, "limit": 20})
-        nodes = catalog.get("nodes", []) if isinstance(catalog, dict) else []
-        requested = args.concept.strip().casefold()
-        exact = [node for node in nodes if requested in {
-            str(node.get("node_id", "")).casefold(), str(node.get("label", "")).casefold(),
-        }]
-        alias_exact = [node for node in nodes if requested in {
-            str(alias).casefold() for alias in node.get("aliases", [])
-        }]
-        label_matches = [node for node in nodes if requested and requested in str(node.get("label", "")).casefold()]
-        alias_matches = [node for node in nodes if requested and any(
-            requested in str(alias).casefold() for alias in node.get("aliases", [])
-        )]
-        matches = exact or alias_exact or label_matches or alias_matches
-        if not matches:
-            raise QueryError(f"ontology concept not found: {args.concept}")
-        if len(matches) > 1:
-            labels = "、".join(str(node.get("label")) for node in matches[:5])
-            raise QueryError(f"ontology concept is ambiguous: {labels}")
-        node_id = str(matches[0].get("node_id") or "")
-        if not node_id:
-            raise QueryError("Knowledge API returned an ontology node without node_id")
-        return client.request("GET", f"/ontology/concepts/{quote(node_id, safe=':-._~')}", query={
-            "node_limit": args.node_limit,
-        })
-    if args.command == "article":
-        return client.request("GET", f"/resources/{quote(args.article_id, safe=':-._~')}")
-    if args.command == "binding":
-        return client.request("GET", f"/resources/{quote(args.article_id, safe=':-._~')}/ontology")
-    if args.command == "graph":
-        return client.request("GET", f"/resources/{quote(args.article_id, safe=':-._~')}/graph", query={
-            "include_sources": not args.no_sources,
-        })
-    return client.request("GET", "/ontology/map", query={
-        "domain_id": args.domain_id or None,
-        "node_limit": args.node_limit,
-        "full": "true" if args.full else None,
-    })
+def execute(args: argparse.Namespace, client: WikiMCP) -> dict[str, Any]:
+    fields = vars(args).copy()
+    command = fields.pop("command")
+    fields.pop("timeout")
+    if command in {"search", "retrieve"}:
+        fields["query"] = fields.pop("text")
+    if command == "graph":
+        fields["include_sources"] = not fields.pop("no_sources")
+    if command == "ontology" and not fields["domain_id"]:
+        del fields["domain_id"]
+    return client.call("wiki_" + command, fields)
 
 
 def main() -> int:
     args = build_parser().parse_args()
-    if args.timeout <= 0:
-        raise QueryError("timeout must be greater than zero")
-    api_url, api_key, insecure_tls = load_config()
-    result = execute(args, KnowledgeClient(api_url, api_key, args.timeout, insecure_tls))
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        raise QueryError("timeout must be positive and finite")
+    profile = Path.home() / ".config/my-knowledge-wiki/server.env"
+    # A broken link must fail instead of silently selecting a different knowledge base.
+    client = WikiMCP(args.timeout, profile=profile if os.path.lexists(profile) else None)
+    result = execute(args, client)
     print(json.dumps(result, ensure_ascii=False, indent=2))
     return 0
 

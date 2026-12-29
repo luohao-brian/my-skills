@@ -2,8 +2,8 @@
 """Read-only MCP adapter for the my-knowledge-wiki REST API.
 
 The server exposes MCP discovery, initialize, tools/list and tools/call over
-POST /mcp. ChatGPT uses the no-auth deployment mode; the optional bearer mode
-reuses the same read-only key as the Knowledge API.
+POST /mcp on loopback. ChatGPT connects through the managed tunnel.
+Only this process sends the backend API key to the local Knowledge service.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ import ipaddress
 import math
 import socket
 import os
-import ssl
 import sys
 import threading
 import time
@@ -22,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 
 BACKEND_URL_ENV = "MY_KNOWLEDGE_WIKI_API_URL"
@@ -193,16 +192,13 @@ def load_config() -> dict[str, Any]:
             required += f", and {MCP_KEY_ENV}"
         raise ConfigError(f"{required} are required")
     parsed = urlsplit(backend_url)
-    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-        raise ConfigError(f"{BACKEND_URL_ENV} must be an absolute HTTP(S) URL")
-    if parsed.scheme != "https" and parsed.hostname not in LOCAL_HOSTS:
-        raise ConfigError(f"{BACKEND_URL_ENV} must use HTTPS for a remote host")
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise ConfigError(f"{BACKEND_URL_ENV} must not contain credentials, query, or fragment")
-    insecure = _bool_env(TLS_INSECURE_ENV)
+    if (parsed.scheme != "http" or parsed.hostname not in LOCAL_HOSTS
+            or parsed.username is not None or parsed.password is not None
+            or parsed.path or parsed.query or parsed.fragment or not parsed.port):
+        raise ConfigError(f"{BACKEND_URL_ENV} must be the loopback HTTP service root with port")
+    if _bool_env(TLS_INSECURE_ENV):
+        raise ConfigError(f"{TLS_INSECURE_ENV} is not supported for a loopback backend")
     public_enabled = _bool_env(PUBLIC_ENABLED_ENV)
-    if insecure and parsed.scheme != "https":
-        raise ConfigError(f"{TLS_INSECURE_ENV} requires an HTTPS backend URL")
     try:
         port = int(os.getenv(PORT_ENV, "8080"))
         timeout = float(os.getenv(TIMEOUT_ENV, "30"))
@@ -228,7 +224,6 @@ def load_config() -> dict[str, Any]:
         "mcp_key": mcp_key,
         "auth": auth,
         "public_enabled": public_enabled,
-        "insecure": insecure,
         "host": host,
         "port": port,
         "timeout": timeout,
@@ -254,12 +249,17 @@ def problem_detail(raw: str) -> str:
     return "request rejected"
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class KnowledgeClient:
     def __init__(self, config: dict[str, Any]) -> None:
         self.base = config["backend_url"]
         self.key = config["backend_key"]
         self.timeout = config["timeout"]
-        self.context = ssl._create_unverified_context() if config["insecure"] else None
+        self.opener = build_opener(ProxyHandler({}), NoRedirect())
 
     def request(self, method: str, path: str, *, payload: dict[str, Any] | None = None,
                 query: dict[str, Any] | None = None) -> Any:
@@ -275,10 +275,10 @@ class KnowledgeClient:
             "User-Agent": "my-knowledge-wiki-mcp/1",
         })
         try:
-            with urlopen(request, timeout=self.timeout, context=self.context) as response:
+            with self.opener.open(request, timeout=self.timeout) as response:
                 raw = response.read().decode("utf-8")
         except HTTPError as exc:
-            detail = problem_detail(exc.read().decode("utf-8", errors="replace"))
+            detail = problem_detail(exc.read().decode("utf-8", errors="replace")).replace(self.key, "[redacted]")
             headers = {
                 name: value
                 for name, value in (

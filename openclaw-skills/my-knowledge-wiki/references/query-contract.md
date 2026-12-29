@@ -1,36 +1,23 @@
 # Query Contract
 
-## Environment
+## MCP connection
 
-```bash
-export MY_KNOWLEDGE_WIKI_API_URL="https://<host>/api/knowledge"
-export MY_KNOWLEDGE_WIKI_API_KEY="<token returned once by host apikey create>"
-```
+原生客户端调用已连接的 My Knowledge Wiki MCP。脚本发送一次 JSON-RPC `tools/call`，读取 `result.structuredContent`。两种方式都由适配器持有 Knowledge API 凭证。
 
-`MY_KNOWLEDGE_WIKI_API_URL` 指向 Knowledge API 公网前缀，例如 `https://<host>/api/knowledge`。正式远程服务必须使用 HTTPS；只有 `localhost`、`127.0.0.1` 和 `::1` 可以使用 HTTP。
+同机运行时，脚本访问 `http://127.0.0.1:8080/mcp`。远程使用时，将 `$HOME/.config/my-knowledge-wiki/server.env` 链接到获授权的 SSH 连接配置，例如已有的 codex-claw-admin 服务器配置。脚本只读取 `SERVER_HOST` 和可选的 `SERVER_SSH_KEY`，不执行配置文件。主机指纹必须已信任。每次调用通过 SSH 标准输入输出转发到远端回环端口，结束后关闭连接。配置损坏或连接失败时直接报错。
 
-自签名 HTTPS 服务由私有运行环境设置 `MY_KNOWLEDGE_WIKI_TLS_INSECURE=true`。默认值是 `false`；仓库不保存 endpoint 或 TLS 例外。该变量只影响 `MY_KNOWLEDGE_WIKI_API_URL` 指向的当前 HTTPS 服务，不能用于远程 HTTP。
+## Commands and tools
 
-API Key 由 `codex-rspress-admin` 管理端创建。默认 scope 已覆盖本 skill 的全部命令：
-
-```bash
-codex-rspress-admin host apikey create --host <host> --name my-knowledge-wiki
-```
-
-Key 创建或轮换时只显示一次明文。把它放进 Agent 运行环境，不写进仓库、shell history 示例或用户产物。
-
-## Commands and scopes
-
-| Command | Current API | Required scope | Use |
+| Command | MCP tool | Arguments | Use |
 | --- | --- | --- | --- |
-| `query` | `POST /answers` | `rag:read` | 生成带服务端 citation 的知识库回答 |
-| `learning` | `GET /ontology/concepts` + `GET /ontology/concepts/{node_id}` | `ontology:read` | 按概念名解析概念并返回跨领域关系与学习材料 |
-| `retrieve` | `POST /retrieve` | `search:read` | 读取命中 Section 和相邻 Leaf 上下文 |
-| `search` | `POST /search` | `search:read` | 检查候选文章与命中摘要 |
-| `ontology` | `GET /ontology/map` | `ontology:read` | 查询跨领域导航骨架或指定领域的审校概念图；`--full` 请求完整视图 |
-| `article` | `GET /resources/{article_id}` | `resource:read` | 读取文章摘要、更新时间、Leaf 数量和公开链接 |
-| `binding` | `GET /resources/{article_id}/ontology` | `ontology:read` | 读取文章主绑定、相关绑定和正文 Leaf 证据 |
-| `graph` | `GET /resources/{article_id}/graph` | `graph:read` | 读取文章的实体、描述关系和来源 Leaf |
+| `query` | `wiki_query` | `question, retrieval_mode, max_citations` | 带原文引用的回答 |
+| `learning` | `wiki_learning` | `concept, node_limit` | 按名称或别名解析概念并读取局部结构 |
+| `retrieve` | `wiki_retrieve` | `query, mode, limit, sections_per_article` | 命中 Section 和相邻 Leaf |
+| `search` | `wiki_search` | `query, mode, limit` | 候选文章与命中摘要 |
+| `ontology` | `wiki_ontology` | `domain_id, node_limit, full` | 跨领域导航或指定领域的审校图 |
+| `article` | `wiki_article` | `article_id` | 摘要、更新时间、Leaf 数量和原文链接 |
+| `binding` | `wiki_binding` | `article_id` | 文章的 Ontology 绑定及 Leaf 证据 |
+| `graph` | `wiki_graph` | `article_id, include_sources` | 实体、描述关系和来源 Leaf |
 
 常用参数通过 `python3 {baseDir}/scripts/knowledge_query.py <command> --help` 查看。
 
@@ -39,8 +26,8 @@ Key 创建或轮换时只显示一次明文。把它放进 Agent 运行环境，
 所有命令都是同步、只读请求，没有异步 task 或 job 生命周期。`request_id` 用于请求关联和服务端 trace，不表示可轮询、取消或恢复的任务。
 
 - 成功：退出码 `0`，stdout 为未经裁剪的服务 JSON。
-- 配置、TLS、网络、HTTP 或响应格式错误：非零退出码，stderr 为脱敏错误，stdout 为空。
-- HTTP `401` 表示 Key 无效，`403` 表示 scope 不足，`429` 表示配额耗尽，`503` 表示服务繁忙。
+- 配置、SSH、网络、MCP 或响应格式错误：非零退出码，stderr 为脱敏错误，stdout 为空。
+- HTTP `429` 表示配额耗尽，`502` 表示后端调用失败，`503` 表示服务繁忙。
 
 ## Shared response envelope
 

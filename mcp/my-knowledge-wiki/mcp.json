@@ -31,7 +31,6 @@
   "env": {
     "MY_KNOWLEDGE_WIKI_API_URL": "MY_KNOWLEDGE_WIKI_API_URL",
     "MY_KNOWLEDGE_WIKI_API_KEY": "MY_KNOWLEDGE_WIKI_API_KEY",
-    "MY_KNOWLEDGE_WIKI_MCP_KEY": "MY_KNOWLEDGE_WIKI_API_KEY",
     "MY_KNOWLEDGE_WIKI_MCP_AUTH": "none",
     "MY_KNOWLEDGE_WIKI_MCP_HOST": "127.0.0.1",
     "MY_KNOWLEDGE_WIKI_MCP_PORT": "8080",
@@ -47,7 +46,6 @@
     "MCP_PUBLIC_ENABLED": false
   },
   "edge_prefixes": [
-    "/api/knowledge/",
     "/site-api/knowledge/"
   ]
 }

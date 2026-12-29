@@ -42,13 +42,13 @@ class MCPTests(unittest.TestCase):
     def test_initialize_advertises_tools(self):
         response = MCP.dispatch(FakeClient(), {"jsonrpc": "2.0", "id": 1, "method": "initialize"})
         self.assertEqual(response["result"]["capabilities"], {"tools": {}})
-        self.assertEqual(response["result"]["protocolVersion"], "2025-11-25")
+        self.assertEqual(response["result"]["protocolVersion"], "2026-07-28")
 
     def test_server_discover_advertises_supported_versions_and_tools(self):
         response = MCP.dispatch(FakeClient(), {"jsonrpc": "2.0", "id": 1, "method": "server/discover"})
         result = response["result"]
         self.assertEqual(result["resultType"], "complete")
-        self.assertEqual(result["supportedVersions"], ["2025-11-25", "2025-06-18", "2025-03-26"])
+        self.assertEqual(result["supportedVersions"], ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26"])
         self.assertEqual(result["capabilities"], {"tools": {}})
         self.assertEqual(result["serverInfo"], {"name": "my-knowledge-wiki", "version": "1.0.0"})
 
@@ -80,10 +80,10 @@ class MCPTests(unittest.TestCase):
             client.request("POST", "/mcp", body=json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize"}), headers={"Content-Type": "application/json", "Accept": "application/json"})
             response = client.getresponse()
             self.assertEqual(response.status, 200)
-            self.assertEqual(response.getheader("MCP-Protocol-Version"), "2025-11-25")
-            self.assertEqual(json.loads(response.read())["result"]["protocolVersion"], "2025-11-25")
+            self.assertEqual(response.getheader("MCP-Protocol-Version"), "2026-07-28")
+            self.assertEqual(json.loads(response.read())["result"]["protocolVersion"], "2026-07-28")
 
-            client.request("POST", "/mcp", body=json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}), headers={"Content-Type": "application/json", "Accept": "application/json, text/event-stream"})
+            client.request("POST", "/mcp", body=json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}), headers={"Content-Type": "application/json", "MCP-Protocol-Version": "2025-11-25", "Accept": "application/json, text/event-stream"})
             response = client.getresponse()
             self.assertEqual(response.status, 200)
             self.assertEqual(response.getheader("Content-Type"), "text/event-stream")
@@ -102,19 +102,28 @@ class MCPTests(unittest.TestCase):
         self.assertEqual(client.calls[-1][1], "/ontology/concepts/math:measure")
 
     def test_bearer_mode_requires_mcp_key(self):
-        with patch.dict(MCP.os.environ, {MCP.BACKEND_URL_ENV: "https://example.com/api/knowledge", MCP.BACKEND_KEY_ENV: "backend"}, clear=True):
+        with patch.dict(MCP.os.environ, {MCP.BACKEND_URL_ENV: "http://127.0.0.1:8765", MCP.BACKEND_KEY_ENV: "backend"}, clear=True):
             with self.assertRaisesRegex(MCP.ConfigError, "MCP_KEY"):
                 MCP.load_config()
 
     def test_no_auth_mode_does_not_require_mcp_key(self):
         with patch.dict(MCP.os.environ, {
-            MCP.BACKEND_URL_ENV: "https://example.com/api/knowledge",
+            MCP.BACKEND_URL_ENV: "http://127.0.0.1:8765",
             MCP.BACKEND_KEY_ENV: "backend",
             MCP.MCP_AUTH_ENV: "none",
         }, clear=True):
             config = MCP.load_config()
         self.assertEqual(config["auth"], "none")
         self.assertEqual(config["mcp_key"], "")
+
+    def test_backend_is_the_loopback_root_only(self):
+        for url in ["https://example.invalid/api/knowledge", "http://127.0.0.1:8765/api/knowledge",
+                    "http://user@127.0.0.1:8765", "http://0.0.0.0:8765"]:
+            with self.subTest(url=url), patch.dict(MCP.os.environ, {
+                MCP.BACKEND_URL_ENV: url, MCP.BACKEND_KEY_ENV: "backend",
+                MCP.MCP_AUTH_ENV: "none",
+            }, clear=True), self.assertRaises(MCP.ConfigError):
+                MCP.load_config()
 
     def test_package_contains_no_literal_credentials_or_host_details(self):
         forbidden = re.compile(
