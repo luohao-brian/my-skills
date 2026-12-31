@@ -23,8 +23,18 @@ SHOT = {
     "emphasis",
     "camera",
 }
-ROLES = {"view", "input", "submit", "action", "answer", "receipt", "table", "failure"}
-MOTION = {"action", "submit", "input"}
+ROLES = {
+    "view",
+    "click",
+    "input",
+    "submit",
+    "action",
+    "answer",
+    "receipt",
+    "table",
+    "failure",
+}
+MOTION = {"click", "action", "submit", "input"}
 
 
 def validate_intent(data):
@@ -195,6 +205,14 @@ def pick(s, e):
     old = hits(pre["rows"], anchor)
     if role in {"answer", "input", "action"} and old:
         return
+    # Clicking a row can open another window, leaving this window unchanged.
+    # Require the visible label on the pressed row. A click alone proves no result.
+    if role == "click":
+        if len(old) != 1:
+            return
+        _, y, _, h = old[0]["box"]
+        if not y - h <= e["point"][1] <= y + 2 * h:
+            return
     if role == "submit" and not old:
         return
     if role == "receipt" and e["kind"] != "receipt":
@@ -223,6 +241,8 @@ def pick(s, e):
             continue
         boxes = group(s, f["rows"])
         if not boxes:
+            continue
+        if role == "click" and abs(boxes[0]["box"][1] - y) > h:
             continue
         if role == "submit":
             boxes += old[:1]
@@ -277,6 +297,9 @@ def frame_panel(rows, event, f, size, role):
             if abs(b + v / 2 - point[1]) < line and a - line < point[0] < a + u + line:
                 x = min(x, max(0, (a - line) // 2 * 2))
                 right = max(right, min(w // 2 * 2, (a + u + line + 1) // 2 * 2))
+    if role == "click":
+        # Keep the leading icon of a file or command beside the row label.
+        x = max(0, (x - 3 * line) // 2 * 2)
     if role in ("input", "submit") and w - right < 0.04 * w:
         right = w // 2 * 2
     if role == "input":
@@ -302,6 +325,30 @@ def frame_panel(rows, event, f, size, role):
         if b < y < b + v < high - 4:
             y = (b + v + 3) // 2 * 2
     return [x, y, right - x, bottom - y]
+
+
+def touches_edge(crop, size):
+    x, y, w, h = crop
+    return (
+        min(x, size[0] - x - w) <= size[0] * 0.04
+        or min(y, size[1] - y - h) <= size[1] * 0.04
+    )
+
+
+def trim_bars(image, crop, rows):
+    """Keep quoted pixels but exclude solid black window margins in a still."""
+    x, y, w, h = crop
+    box = image.crop((x, y, x + w, y + h)).convert("RGB").getbbox()
+    if not box:
+        return crop
+    x0, t, r, b = box
+    left, top = x + (x0 + 1) // 2 * 2, y + (t + 1) // 2 * 2
+    right, bottom = x + r // 2 * 2, y + b // 2 * 2
+    for row in rows:
+        a, c, width, height = row["box"]
+        if a < left or a + width > right or c < top or c + height > bottom:
+            return crop
+    return [left, top, right - left, bottom - top]
 
 
 def hold_until_change(s, event, chosen, crop):
@@ -403,7 +450,10 @@ def compile_intent(data, obs):
         role = s["role"]
         motion = role in MOTION
         point = e["point"] if motion else None
-        if s.get("emphasis") == "page":
+        page = s.get("emphasis") == "page"
+        if not page:
+            crop = frame_panel(rows, e, f, d["size"], role)
+        if page or (not motion and "camera" not in s and touches_edge(crop, d["size"])):
             from PIL import Image
 
             path = (
@@ -411,9 +461,11 @@ def compile_intent(data, obs):
             )
             require(sha(path) == f["hash"], "Stale page snapshot")
             with Image.open(path) as image:
-                crop = page_geometry(image, rows, point)
-        else:
-            crop = frame_panel(rows, e, f, d["size"], role)
+                crop = (
+                    page_geometry(image, rows, point)
+                    if page
+                    else trim_bars(image, crop, rows)
+                )
         x, y, w, h = crop
         ax, ay, aw, ah = rows[0]["box"]
         layout = "hero" if n == 0 else "top" if s.get("sub") else "proof"
@@ -432,7 +484,7 @@ def compile_intent(data, obs):
             shot["sub"] = s["sub"]
         if role in {"answer", "input", "action"}:
             shot["new"] = [s["anchor"]]
-        if role == "submit":
+        if role in {"click", "submit"}:
             shot["before"] = [s["anchor"]]
         if motion:
             hold = hold_until_change(s, e, f, crop)

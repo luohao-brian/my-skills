@@ -138,7 +138,7 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 
 | 组件 | 路径 | 说明 |
 | --- | --- | --- |
-| `product-demo-video` | [`openclaw-skills/product-demo-video/`](openclaw-skills/product-demo-video/) | 在配有 Recordly、Clipy Local、Ark TTS 和 HyperFrames 的制作机上生成产品演示视频 |
+| `product-demo-video` | [`openclaw-skills/product-demo-video/`](openclaw-skills/product-demo-video/) | 默认在本机录制和制作。用户明确指定云桌面时可取回 Recordly 实录，在 Mac 上用 Clipy Local、Ark TTS 和 HyperFrames 完成制作 |
 | `volc-search` | [`openclaw-skills/volc-search/`](openclaw-skills/volc-search/) | 火山引擎 WebSearch 的独立实现 |
 | `hermes-ark-plugin` | [`hermes-plugins/hermes-ark-plugin/`](hermes-plugins/hermes-ark-plugin/) | Hermes Ark 多模态 provider 插件，不是 skill |
 | `agent-browser-clawdbot` | 无（历史 clawhub 安装，现已无自动安装来源） | agent-browser 封装 skill，保留在运行时目录 |
@@ -146,6 +146,8 @@ OpenCLI、Office CLI、Lark CLI 和 HyperFrames 会在安装 CLI 时一并安装
 ### 公共技能发布
 
 从已安装并核对过的公共目录运行 `python3 -B scripts/stage-public-skills.py <新目录>`。脚本排除控制端 cowork-improve，按其余 62 项及 5 个扩展项生成独立目录，扩展项为 agent-browser、ark-cua、reverse-engineer-anything、ui-ux-pro-max 和 volc-search。OfficeCLI 在发布时补齐命令依赖。发布前核对文件和依赖，保持源目录与目标端的 OfficeCLI 声明一致。
+
+发布脚本为 `ark-cua` 的发布副本设置[云桌面触发条件](docs/OPENCLAW-SKILL.md#6-渐进式加载)。默认使用本机工具，只有用户明确指定本次使用云桌面时才调用 CUA。原安装目录保持不变。
 
 每个宿主账号通过 `~/.agents/skills` 只读访问同一份发布目录。保留目标机自己的环境配置，单独安装所需 CLI。方舟管理工具和桌面应用技能留在本机。Claude 的账户缓存独立管理。
 

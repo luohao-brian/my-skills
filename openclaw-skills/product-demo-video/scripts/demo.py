@@ -7,6 +7,7 @@ import subprocess as sp
 from pathlib import Path
 
 from inspect_take import read, require, scan, sha
+from portable import transferred
 
 ROOT = Path(__file__).resolve().parent
 
@@ -21,7 +22,7 @@ def ingest(names, defer_pointer=False):
     for name in names:
         require(re.fullmatch(r"[A-Za-z0-9_-]+", name), "Invalid take name")
         d = Path("clipy") / name
-        prefix = "recordly/" + name
+        prefix = transferred("recordly/" + name)
         if not (d / "conversion.json").exists():
             sp.run(
                 [

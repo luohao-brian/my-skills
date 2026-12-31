@@ -11,6 +11,35 @@ IGNORE = shutil.ignore_patterns(".git", ".env", ".env.*", "*.pem", "*.key", ".ss
                                 "__pycache__", "*.pyc", "*.pyo", ".pytest_cache", ".mypy_cache")
 
 
+def restrict_cua_entry(path):
+    """Set the trigger on the staged copy and guard direct skill selection."""
+    front, body = path.read_text(encoding="utf-8").split("\n---\n", 1)
+    description = (
+        "Operates a Volcengine AgentPlan cloud desktop (CUA, 云电脑, 云桌面) only when "
+        "the user explicitly requests it for the current task. Handles desktop access, "
+        "apps, files, commands, allocation, login sync, credentials and MCP. "
+        "Use local tools by default, including when a local operation fails."
+    )
+    rule = (
+        "Before any CLI call, check that the user explicitly requested CUA or a cloud "
+        "desktop for this step. Otherwise stay local and skip even availability checks. "
+        "A previous session, saved login or local error does not authorize cloud access."
+    )
+    front, count = re.subn(
+        r"^description: [^\s>|].*$", "description: " + description, front, flags=re.MULTILINE
+    )
+    if (
+        count != 1
+        or "name: ark-cua" not in front.splitlines()
+        or not body.lstrip().startswith("# ")
+    ):
+        raise ValueError("Review the updated ark-cua entry before staging")
+    if rule not in body:
+        heading, _, rest = body.lstrip().partition("\n")
+        body = f"\n{heading}\n\n{rule}\n{rest}"
+    path.write_text(front + "\n---\n" + body, encoding="utf-8")
+
+
 def stage(source, destination):
     readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
     standard = readme.split("## 不在 ", 1)[0]
@@ -32,6 +61,8 @@ def stage(source, destination):
     # Publish only the reviewed upstream template, never a local environment file.
     template = Path(__file__).resolve().parents[1] / "openclaw-skills/ppt-master/.env.example"
     shutil.copyfile(template, destination / "ppt-master/.env.example")
+
+    restrict_cua_entry(destination / "ark-cua/SKILL.md")
 
     # Upstream OfficeCLI only declares the executable in prose.
     header = destination / "officecli/SKILL.md"

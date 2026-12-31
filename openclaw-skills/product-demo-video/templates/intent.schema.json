@@ -57,6 +57,7 @@
               "input",
               "submit",
               "action",
+              "click",
               "answer",
               "receipt",
               "table",
@@ -177,6 +178,7 @@
                 "role": {
                   "enum": [
                     "action",
+                    "click",
                     "input",
                     "submit"
                   ]

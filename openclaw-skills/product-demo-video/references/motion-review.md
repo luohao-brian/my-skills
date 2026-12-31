@@ -4,7 +4,7 @@
 
 ## 选择评审方式
 
-在工程外层运行。使用工程的 Python 环境，另需 OpenCV Headless。提供完整 Clipy 目录、原始音轨和已构建的工程。默认在本地解码。
+在工程外层运行。使用按 `{baseDir}/requirements.txt` 配好的 Python 环境，确认能导入 `cv2`。提供完整 Clipy 目录、原始音轨和已构建的工程。默认在本地解码。
 
 ```bash
 python3 {baseDir}/scripts/demo.py review-motion output/demo.mp4

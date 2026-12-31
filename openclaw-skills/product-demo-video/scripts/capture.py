@@ -103,6 +103,12 @@ def capture(dest, application, window, pid, title, limit=240):
                     "Expected one native cursor sidecar. Kept original recording."
                 )
             shutil.copy2(points[0], str(dest) + ".cursor.json")
+            # Preserve the stopped revision before the editor can autosave it.
+            name = result["name"]
+            if Path(name).name != name or not name.endswith(".recordly"):
+                raise RuntimeError("Expected a Recordly project filename")
+            project = src.parent / "Projects" / name
+            shutil.copy2(project, str(dest) + ".recordly")
             print("Saved", dest.name, result.get("durationMs"), "ms", flush=True)
 
 

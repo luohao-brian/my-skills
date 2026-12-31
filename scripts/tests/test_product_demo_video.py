@@ -11,6 +11,7 @@ from unittest.mock import patch
 K = Path(__file__).resolve().parents[2] / "openclaw-skills/product-demo-video"
 sys.path.insert(0, str(K / "scripts"))
 import camera
+import capture
 import compose
 import director
 import inspect_take
@@ -18,9 +19,31 @@ import motion_model
 import motion_review
 import observations
 import plan
+import portable
 import sound
 import visual_review
 from PIL import Image
+
+
+class LocalToolsCase(unittest.TestCase):
+    def test_python_requirements_match_the_skill_installers(self):
+        header = (K / "SKILL.md").read_text().split("\n---\n", 1)[0]
+        metadata = next(s for s in header.splitlines() if s.startswith("metadata: "))
+        settings = json.loads(metadata.removeprefix("metadata: "))["openclaw"]
+        packages = {i["package"] for i in settings["install"] if i["kind"] == "uv"}
+        self.assertEqual(
+            set((K / "requirements.txt").read_text().splitlines()), packages
+        )
+
+    def test_local_recorder_failure_does_not_select_another_desktop(self):
+        with (
+            patch.object(capture.sp, "Popen", side_effect=FileNotFoundError) as start,
+            self.assertRaises(FileNotFoundError),
+        ):
+            capture.Recorder()
+        start.assert_called_once_with(
+            ["recordly", "serve"], stdin=capture.sp.PIPE, stdout=capture.sp.PIPE
+        )
 
 
 class DemoCase(unittest.TestCase):
@@ -100,6 +123,82 @@ class DemoCase(unittest.TestCase):
             "verified": "Reviewed test frame",
             "lines": [["记录。", "记录"]],
         }
+
+    def test_native_capture_snapshots_project_for_portable_ingest(self):
+        source = Path("recording.mp4")
+        source.write_bytes(b"video")
+        Path("recording.mp4.cursor.json").write_text('[{"cursorVisible":true}]')
+        Path("Projects").mkdir()
+        project = Path("Projects/capture.recordly")
+        project.write_text(json.dumps({"videoPath": str(source), "editor": {}}))
+        take = {
+            "name": project.name,
+            "state": "completed",
+            "videoPath": str(source),
+            "revision": inspect_take.sha(project),
+        }
+        with patch.object(capture, "Recorder") as recorder:
+            recorder.return_value.call.side_effect = [
+                [{"id": "w", "pid": 7, "title": "Demo"}],
+                {"recordingId": "k"},
+                {"state": "recording"},
+                take,
+            ]
+            with capture.capture("copy", "test", "w", 7, "Demo"):
+                pass
+        project.unlink()
+        source.unlink()
+        prefix = portable.transferred("copy")
+        self.assertEqual(Path(prefix + ".mp4").read_bytes(), b"video")
+        self.assertFalse(Path(prefix + ".mp4").samefile("copy.mp4"))
+
+    def test_transferred_take(self):
+        self.assertEqual(portable.transferred("local"), "local")
+        original = "guest/recording.mp4"
+        project = Path("take.recordly")
+        project.write_text(
+            json.dumps({"videoPath": original, "editor": {"showCursor": True}})
+        )
+        Path("take.take.json").write_text(
+            json.dumps(
+                {
+                    "state": "completed",
+                    "revision": inspect_take.sha(project),
+                    "videoPath": original,
+                }
+            )
+        )
+        Path("take.mp4").write_bytes(b"video")
+        track = Path("take.cursor.json")
+        points = [
+            {"timeMs": i, "cx": 0.2, "cy": 0.6, "interactionType": k}
+            for i, k in enumerate(["move", "click", "mouseup"])
+        ]
+        track.write_text(json.dumps({"version": 2, "samples": points}))
+        prefix = portable.transferred("take")
+        self.assertEqual(portable.transferred("take"), prefix)
+        self.assertEqual(inspect_take.read(track)["samples"], points)
+        local = inspect_take.read(Path(prefix + ".take.json"))
+        self.assertEqual(
+            inspect_take.read(Path("take.take.json"))["videoPath"], original
+        )
+        self.assertEqual(Path(local["videoPath"]).read_bytes(), b"video")
+        self.assertEqual(
+            inspect_take.read(Path(prefix + ".cursor.json")),
+            [dict(q, cursorVisible=True) for q in points],
+        )
+        track.write_text(json.dumps({"version": 2, "samples": points[:-1]}))
+        with self.assertRaisesRegex(ValueError, "changed sources"):
+            portable.transferred("take")
+        track.write_text(json.dumps([dict(points[0], cursorVisible=False), points[1]]))
+        with self.assertRaisesRegex(ValueError, "visibility"):
+            portable.transferred("take")
+        track.write_text(json.dumps({"version": 3, "samples": points}))
+        with self.assertRaisesRegex(ValueError, "telemetry version"):
+            portable.transferred("take")
+        project.write_text("{}")
+        with self.assertRaisesRegex(ValueError, "project revision"):
+            portable.transferred("take")
 
     def test_timestamp_mapping(self):
         item = plan.resolve(self.row)
@@ -346,6 +445,28 @@ class EditorialCase(unittest.TestCase):
     def test_denies_duplicate_evidence(self):
         with self.assertRaisesRegex(ValueError, "2 eligible"):
             director.compile_intent(self.intent, [self.d, self.d])
+
+    def test_click_in_unchanged_window_requires_same_label_on_pressed_row(self):
+        q = dict(self.s, role="click")
+        self.frames[0]["rows"] = self.rows
+        self.assertIsNone(director.pick(q, self.e))
+        self.e["point"] = [710, 445]
+        self.assertIsNotNone(director.pick(q, self.e))
+        self.assertIsNone(director.pick(dict(q, role="action"), self.e))
+        self.frames[0]["rows"] = self.rows * 2
+        self.assertIsNone(director.pick(q, self.e))
+        self.frames[0]["rows"] = []
+        self.assertIsNone(director.pick(q, self.e))
+
+    def test_black_bars_do_not_remove_label_or_unalign_pixels(self):
+        im = Image.new("RGB", (140, 100))
+        im.paste("white", (15, 0, 137, 100))
+        panel = [2, 10, 136, 80]
+        rows = [{"box": [20, 20, 110, 44]}]
+        self.assertTrue(director.touches_edge(panel, im.size))
+        self.assertEqual(director.trim_bars(im, panel, rows), [16, 10, 120, 80])
+        rows[0]["box"][0] = 12
+        self.assertEqual(director.trim_bars(im, panel, rows), panel)
 
     def test_only_distinct_submit_cluster(self):
         q = dict(self.s, role="submit")

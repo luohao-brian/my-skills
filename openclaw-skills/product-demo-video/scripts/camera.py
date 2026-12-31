@@ -64,7 +64,7 @@ def configure(scene, source, event, frame, rows):
                 x + w <= a or y + h <= b or a + c <= x or b + d <= y,
                 "Link mask overlaps key evidence",
             )
-        if scene["role"] in ("action", "input", "submit"):
+        if scene["role"] in ("action", "input", "submit", "click"):
             cx, cy = event["point"]
             require(not (x <= cx < x + w and y <= cy < y + h), "Link mask covers click")
     return {
