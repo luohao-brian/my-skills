@@ -10,7 +10,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "community_pulse.py"
 SPEC = importlib.util.spec_from_file_location("community_pulse", SCRIPT)
 assert SPEC and SPEC.loader
@@ -138,10 +137,162 @@ class CommunityPulseTests(unittest.TestCase):
             {"source": "reddit", "channel": "b", "topic": "systems"},
         ]
         MODULE.add_source_diagnostics(statuses, items, self.registry)
-        self.assertEqual(statuses["reddit"]["channels_configured"], 35)
+        self.assertEqual(statuses["reddit"]["channels_configured"], len({
+            name for group in self.registry["reddit_subreddits"].values() for name in group
+        }))
         self.assertEqual(statuses["reddit"]["deduplicated"], 2)
         self.assertEqual(statuses["reddit"]["channels_with_candidates"], 2)
         self.assertEqual(statuses["reddit"]["topics"]["agents"], 1)
+
+    def test_fixed_channels_have_one_cadence_and_exclude_retired_sources(self) -> None:
+        self.assertEqual(set(MODULE.TOPIC_ORDER), set(self.registry["topics"]))
+        for source, key in (("twitter", "twitter_accounts"), ("reddit", "reddit_subreddits")):
+            daily = {name.lower() for group in self.registry[key].values() for name in group}
+            weekly = {name.lower() for group in self.registry["weekly"][key].values() for name in group}
+            self.assertTrue(daily.isdisjoint(weekly))
+            self.assertTrue({name.lower() for name in self.registry["practice_only"][source]} <= daily)
+            self.assertFalse({"openclaw", "askclaw", "openclawusecases", "ai_agents", "lmarena_ai"} & (daily | weekly))
+        self.assertNotIn("openclaw", str(self.registry).lower())
+        self.assertIn("codex", self.registry["weekly"]["reddit_subreddits"]["agents"])
+        self.assertTrue({"tecmint", "sysxplore"} <= set(self.registry["twitter_accounts"]["sysadmin"]))
+
+    def test_sunday_additions_follow_shanghai_date_without_mutating_the_base(self) -> None:
+        def commands(timestamp: str) -> tuple[list[list[str]], dict[str, object]]:
+            calls = []
+            registry = MODULE.scheduled_registry(self.registry, datetime.fromisoformat(timestamp))
+
+            def read(args, **kwargs):
+                calls.append(args)
+                return []
+
+            with mock.patch.object(MODULE, "opencli", side_effect=read), mock.patch.object(MODULE, "log_progress"):
+                _, _, errors, _ = MODULE.collect_browser_sources(registry)
+            self.assertFalse(errors)
+            return calls, registry
+
+        sat, _ = commands("2027-01-02T15:59:59+00:00")
+        sun, reg = commands("2027-01-02T16:00:00+00:00")
+        mon, _ = commands("2027-01-03T16:00:00+00:00")
+        self.assertEqual(sat, mon)
+        self.assertTrue(reg["_weekly_active"])
+        self.assertFalse(any("codex" in cmd or cmd[0] in {"zhihu", "bilibili"} for cmd in sat))
+        self.assertEqual(sum("codex" in cmd for cmd in sun), 1)
+        self.assertIn("bilibili", {cmd[0] for cmd in sun})
+        self.assertTrue(any("n8n" in cmd for cmd in sat))
+
+    def test_sunday_budget_is_shared_and_other_days_skip_entire_platforms(self) -> None:
+        def make_doc(timestamp: str):
+            registry = MODULE.scheduled_registry(self.registry, datetime.fromisoformat(timestamp))
+            examples = [
+                MODULE.candidate(
+                    title=f"Case {i} measured vLLM latency {i}ms", summary="", date=timestamp,
+                    url=f"https://example.org/{i}", source=site, channel=name, topic=topic,
+                )
+                for i, (site, name, topic) in enumerate([
+                    ("reddit", "codex", "agents"), ("reddit", "AMD", "semiconductors"),
+                    ("twitter", "crewAIInc", "workflows"), ("zhihu", "hot", "systems"),
+                    ("reddit", "Vllm", "systems"),
+                ])
+            ]
+            return {
+                "candidates": MODULE.screen_candidates(examples, registry),
+                "schedule": {"weekly_active": registry["_weekly_active"], "weekly_limit": 2},
+            }
+        daily = make_doc("2027-01-04T06:30:00+08:00")
+        weekly = make_doc("2027-01-03T06:30:00+08:00")
+        self.assertEqual([row["channel"] for row in daily["candidates"]], ["Vllm"])
+        self.assertEqual(len(weekly["candidates"]), 5)
+        picked = MODULE.select_brief(weekly)
+        self.assertEqual(sum(row["cadence"] == "weekly" for row in picked), 2)
+        self.assertIn("Vllm", [row["channel"] for row in picked])
+        weekly["schedule"]["weekly_active"] = False
+        self.assertEqual([item["channel"] for item in MODULE.select_brief(weekly)], ["Vllm"])
+
+    def test_noise_rejection_and_technical_examples_across_feeds(self) -> None:
+        daily = MODULE.scheduled_registry(self.registry, datetime.fromisoformat("2027-01-01T06:30:00+08:00"))
+
+        def screen(text, channel="tecmint", url="https://example.org/topic", **extra):
+            row = MODULE.row_to_generic_candidate(
+                {"text": text, "name": "display name", "url": url, **extra},
+                daily, "twitter", channel, "sysadmin",
+            )
+            return MODULE.screen_candidates([row] if row else [], daily)
+
+        for text in (
+            "tail -n +2 data.csv", "journalctl -u my.service", "sudo !!",
+            "Linux 内核升级后网卡丢包的复盘", "systemd service failed after reboot",
+        ):
+            with self.subTest(text=text):
+                result = screen(text)
+                self.assertEqual(result[0]["topic"], "sysadmin")
+                self.assertEqual(result[0]["signal"], "practice")
+                self.assertEqual(result[0]["title"], text)
+        for text in (
+            "Linux scheduler tested on Open-Claw", "Using OpenClaw with Linux, tested 1ms latency",
+            "vLLM latency for Moltbot", "Quota reset today, benchmarked Claude Code",
+            "I hit 80% of my Codex quota", "Claude Code 额度重置后实测", "Linux benchmark giveaway",
+            "Would you swap my Linux PC for an 8GB gaming machine? Deadlock",
+            "AI agents market size forecast at 30% of spending", "Linux benchmark: join our newsletter", "A short link https://t.co/AB9GB", "Linux is fun!",
+            "Agent remote, 100% offline",
+        ):
+            with self.subTest(text=text):
+                self.assertFalse(screen(text))
+        self.assertFalse(screen("Linux kernel patch", url="https://example.org/open%63law/post"))
+        self.assertFalse(screen("Linux kernel patch", is_retweet=True))
+        self.assertTrue(screen("Linux kernel patch"))
+        self.assertFalse(screen("Linux kernel patch", channel="nixcraft"))
+        self.assertTrue(screen("Linux cache hit regression", channel="nixcraft"))
+
+    def test_market_supplement_needs_recent_date_and_known_probability(self) -> None:
+        events = [
+            {"id": day, "title": "GPU", "slug": f"gpu-{day}", "createdAt": f"2027-01-{day:02d}T09:00:00+08:00",
+             "markets": [{"question": "GPU", "outcomes": ["Yes", "No"], "outcomePrices": ["0.42", "0.58"]}]}
+            for day in (1, 8)
+        ]
+        start = datetime.fromisoformat("2027-01-07T10:00:00+08:00")
+        end = datetime.fromisoformat("2027-01-10T10:00:00+08:00")
+        registry = MODULE.scheduled_registry(self.registry, end)
+        with mock.patch.object(MODULE, "http_json", return_value=events):
+            rows, _ = MODULE.collect_polymarket(registry, start=start, end=end)
+        self.assertEqual([row["url"] for row in rows], ["https://polymarket.com/event/gpu-8"])
+        self.assertEqual(MODULE.screen_candidates(rows, registry)[0]["signal"], "market")
+        self.assertFalse(MODULE.screen_candidates([{**rows[0], "metrics": {}}], registry))
+
+    def test_reddit_body_and_weekly_blocking(self) -> None:
+        rows = {"title": "Probe results", "selftext": "Two vLLM replicas failed health checks", "url": "/r/Vllm/abc"}
+        item = MODULE.row_to_generic_candidate(rows, self.registry, "reddit", "Vllm", "systems")
+        self.assertEqual(item["topic"], "systems")
+        self.assertIn("health checks", item["summary"])
+        self.assertEqual(MODULE.screen_candidates([item], self.registry)[0]["signal"], "practice")
+        self.assertFalse(MODULE.screen_candidates([{**item, "channel": "codex"}], self.registry))
+        self.assertFalse(MODULE.row_to_generic_candidate(
+            {**rows, "selftext": rows["selftext"] + " OpenClaw"}, self.registry, "reddit", "Vllm", "systems",
+        ))
+
+    def test_brief_caps_repetition_and_preserves_failure_reporting(self) -> None:
+        candidates = [
+            {
+                "topic": topic, "signal": "practice", "source": "reddit", "channel": f"{topic}-{i % 2}",
+                "title": f"{topic} failure {i}", "url": f"https://example.org/{topic}/{i}",
+            }
+            for topic in MODULE.TOPIC_ORDER for i in range(5)
+        ]
+        doc = {
+            "window": {"start": "2027-01-01T00:00:00Z", "end": "2027-01-04T00:00:00Z"},
+            "sources": {"reddit": {"ok": True, "warning": "channel timeout"}, "twitter": {"ok": False, "error": "offline"}},
+            "candidates": [*candidates, {**candidates[0], "url": "https://example.org/copy"}],
+        }
+        picked = MODULE.select_brief(doc)
+        self.assertEqual(len(picked), 12)
+        self.assertEqual(len({item["title"] for item in picked}), len(picked))
+        self.assertEqual(set(MODULE.TOPIC_ORDER), {item["topic"] for item in picked})
+        md = MODULE.render_markdown(doc, 1)
+        self.assertIn("channel timeout", md)
+        self.assertIn("offline", md)
+        self.assertEqual(md.count("### "), len(MODULE.TOPIC_ORDER))
+        self.assertIn("Linux 与系统管理", md)
+        doc["candidates"] = [{**row, "channel": "shared"} for row in candidates]
+        self.assertEqual(len(MODULE.select_brief(doc)), 2)
 
     def test_explicit_proxy_is_process_scoped_and_enables_node_fetch(self) -> None:
         with (

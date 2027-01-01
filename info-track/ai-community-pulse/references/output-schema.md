@@ -5,14 +5,16 @@
 ```json
 {
   "window": {"start": "ISO-8601", "end": "ISO-8601", "hours": 72},
+  "schedule": {"weekly_active": false, "skipped_sources": ["producthunt", "polymarket", "zhihu", "bilibili"], "weekly_limit": 2},
   "sources": {
     "hackernews": {
       "ok": true,
       "count": 12,
+      "matched": 8,
       "selected": 5,
       "channels_configured": 5,
       "deduplicated": 4,
-      "topics": {"models": 2, "agents": 1, "systems": 1, "semiconductors": 0},
+      "topics": {"sysadmin": 0, "workflows": 0, "models": 2, "agents": 1, "systems": 1, "semiconductors": 0},
       "channels_with_candidates": 3,
       "error": null
     }
@@ -31,7 +33,9 @@
   "date": "ISO-8601 或 null",
   "source": "平台标识",
   "channel": "固定频道、账号、subreddit、节点或 Feed 名称",
-  "topic": "models | agents | systems | semiconductors",
+  "topic": "sysadmin | systems | agents | workflows | models | semiconductors",
+  "signal": "practice | technical | market",
+  "cadence": "daily | weekly",
   "kind": "community | product | prediction_market",
   "metrics": {}
 }
@@ -40,7 +44,10 @@
 约束：
 
 - `sources` 必须记录所有尝试的平台；失败不能静默丢弃。
-- `count` 是读取到的原始条数，`selected` 是主题及适用时间窗口或固定快照过滤后的去重前候选数。
+- `count` 是原始读取条数，`matched` 是话题和时间或快照匹配数，`selected` 是再经过内容筛选的去重前候选数。原生转发在匹配前跳过。
+- `signal` 区分实践线索、技术细节和市场定价。线索只用于安排阅读顺序，不能代替事实核验。
+- `cadence` 区分日常和低频入口。`weekly.iso_weekday` 使用北京时间的 ISO 星期，7 表示周日。低频频道在采集前并入当期固定名单，其他日期不请求。整个平台跳过会记入 `schedule.skipped_sources`，部分频道失败记入 `sources.<source>.warning`。
+- `practice_only` 内的专题账号或社区以及周日低频频道须有实践线索才能入选。预测市场只作为周日补充。
 - `channels_configured` 是去重后的固定入口数；`deduplicated` 是按原始 URL 去重后的候选数；`topics` 是这些去重候选的主题分布；`channels_with_candidates` 是实际产生候选的固定频道数。
 - `date: null` 表示平台榜单未提供可用发布时间。
 - `prediction_market` 的 `metrics` 可包含 `probability`、`volume24hr`，但概率不得转述为事实。

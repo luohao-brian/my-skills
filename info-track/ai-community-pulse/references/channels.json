@@ -1,16 +1,24 @@
 {
   "topics": {
+    "sysadmin": {
+      "label": "Linux 与系统管理",
+      "keywords": ["linux", "unix", "debian", "ubuntu", "fedora", "rhel", "arch linux", "kernel", "systemd", "systemctl", "journalctl", "sshd", "openssh", "ssh", "bash", "shell", "iptables", "nftables", "tcpdump", "iproute2", "wireguard", "ethtool", "nginx", "zfs", "btrfs", "ext4", "lvm", "nvme", "raid", "nfs", "dns server", "uefi", "proxmox", "kvm", "docker", "podman", "kubernetes", "k8s", "cgroup", "cgroups", "ebpf", "sysctl", "strace", "rsync", "sudo", "cron", "selinux", "grub", "xfs", "journald", "oom killer", "prometheus", "内核", "网卡", "防火墙", "文件系统", "运维", "容器", "磁盘", "丢包", "服务重启", "软路由", "负载均衡"]
+    },
+    "workflows": {
+      "label": "工作流与产品实践",
+      "keywords": ["n8n", "microsaas", "micro-saas", "saas", "workflow", "workflows", "automation", "webhook", "churn rate", "settlements", "pricing experiment", "acquisition cost", "customer acquisition", "zapier", "make.com", "stripe", "churn", "retention", "mrr", "conversion rate", "customer support", "customer onboarding", "自动化", "工作流", "审批", "客服", "留存", "转化率", "流失率", "获客"]
+    },
     "models": {
       "label": "模型与评测",
-      "keywords": ["llm", "language model", "foundation model", "benchmark", "eval", "reasoning model", "multimodal", "diffusion", "image model", "video model", "gpt", "claude", "gemini", "deepseek", "qwen", "llama", "mistral", "kimi", "模型", "评测", "基准", "多模态", "推理模型", "文生图", "文生视频"]
+      "keywords": ["llm", "llms", "evals", "accuracy", "test set", "training data", "ground truth", "fine-tuning", "finetuning", "lora", "微调", "language model", "foundation model", "benchmark", "eval", "reasoning model", "multimodal", "diffusion", "image model", "video model", "gpt", "claude", "gemini", "deepseek", "qwen", "llama", "mistral", "kimi", "模型", "评测", "基准", "多模态", "推理模型", "文生图", "文生视频"]
     },
     "agents": {
       "label": "Agent 与开发工具",
-      "keywords": ["agent", "agentic", "agent harness", "coding harness", "deepseek harness", "harness", "dsh", "mcp", "model context protocol", "codex", "claude code", "openclaw", "hermes", "langgraph", "llamaindex", "crewai", "autogen", "dspy", "cline", "aider", "cursor", "opencode", "browser agent", "browser use", "computer use", "coding agent", "智能体", "代码助手", "编程助手"]
+      "keywords": ["agent", "agentic", "agents", "subagent", "subagents", "tool calling", "tool-calling", "tool use", "tool calls", "context engineering", "上下文压缩", "工具调用", "agent harness", "coding harness", "deepseek harness", "harness", "dsh", "mcp", "model context protocol", "codex", "claude code", "hermes", "langgraph", "llamaindex", "crewai", "autogen", "dspy", "cline", "aider", "cursor", "opencode", "browser agent", "browser use", "computer use", "coding agent", "智能体", "代码助手", "编程助手"]
     },
     "systems": {
       "label": "AI 系统与本地推理",
-      "keywords": ["inference", "inference engine", "serving", "model serving", "quantization", "speculative decoding", "kv cache", "gguf", "ollama", "openwebui", "open webui", "localai", "vllm", "sglang", "mlx", "triton", "tensorrt", "llama.cpp", "local llm", "llm runtime", "self-host", "self hosted", "homelab", "distributed inference", "local inference", "本地部署", "本地运行", "量化", "推理引擎", "推理框架", "推理服务", "模型服务", "显存", "私有部署"]
+      "keywords": ["inference", "inference engine", "kv-cache", "kv memory", "sliding-window", "vram", "int4", "int8", "fp8", "tokens/s", "tok/s", "tokens per second", "decode", "time per output token", "pytorch", "unsloth", "serving", "model serving", "quantization", "speculative decoding", "kv cache", "gguf", "ollama", "openwebui", "open webui", "localai", "vllm", "sglang", "mlx", "triton", "tensorrt", "llama.cpp", "local llm", "llm runtime", "self-host", "self hosted", "homelab", "distributed inference", "local inference", "本地部署", "本地运行", "量化", "推理引擎", "推理框架", "推理服务", "模型服务", "显存", "私有部署"]
     },
     "semiconductors": {
       "label": "芯片、半导体与算力",
@@ -29,6 +37,7 @@
     {"command": "hot", "channel": "hot"},
     {"command": "active", "channel": "active"},
     {"command": "newest", "channel": "newest"},
+    {"command": "tag", "channel": "linux", "args": ["linux"], "topic": "sysadmin"},
     {"command": "tag", "channel": "ai", "args": ["ai"]},
     {"command": "tag", "channel": "vibecoding", "args": ["vibecoding"]},
     {"command": "tag", "channel": "hardware", "args": ["hardware"]},
@@ -49,20 +58,42 @@
   "v2ex_nodes": {
     "models": ["aigc", "ml"],
     "agents": ["aigc", "programmer"],
-    "systems": ["linux", "homelab", "server", "cloud", "nas"],
+    "sysadmin": ["linux", "homelab", "server", "cloud", "nas"],
     "semiconductors": ["hardware"]
   },
   "reddit_subreddits": {
-    "models": ["LocalLLaMA", "MachineLearning", "StableDiffusion", "comfyui", "singularity"],
-    "agents": ["AI_Agents", "codex", "ClaudeCode", "ClaudeAI", "OpenClaw", "mcp", "LangChain", "LlamaIndex", "crewai", "AutoGenAI", "DSPy", "CLine", "aider", "cursor", "opencode"],
-    "systems": ["LocalLLaMA", "LocalLLM", "selfhosted", "homelab", "HPC", "ollama"],
-    "semiconductors": ["hardware", "nvidia", "AMD", "intel", "IntelArc", "Semiconductors", "chipdesign", "FPGA", "VLSI", "computerarchitecture"]
+    "systems": ["Vllm", "Qwen_AI", "unsloth", "LocalLLaMA", "LocalLLM", "HPC", "ollama"],
+    "sysadmin": ["selfhosted", "homelab"],
+    "agents": ["hermesagent", "ClaudeCode", "opencode", "mcp", "LangChain", "LlamaIndex", "crewai", "AutoGenAI", "CLine"],
+    "models": ["MachineLearning", "huggingface", "allenai", "StableDiffusion", "comfyui"],
+    "workflows": ["n8n", "microsaas"],
+    "semiconductors": ["hardware", "intel", "IntelArc", "FPGA", "computerarchitecture"]
   },
   "twitter_accounts": {
-    "models": ["ArtificialAnlys", "lmarena_ai", "karpathy", "simonw"],
-    "agents": ["openclaw", "NousResearch", "claude_code", "LangChain", "llama_index", "crewAIInc", "pyautogen", "DSPyOSS", "browser_use", "skyvernai"],
-    "systems": ["vllm_project", "ggerganov", "ollama", "sgl_project"],
-    "semiconductors": ["ServeTheHome", "IanCutress", "anshelsag", "SemiAnalysis_"]
+    "sysadmin": ["tecmint", "sysxplore", "phoronix", "UnixToolTip", "nixcraft"],
+    "systems": ["vllm_project", "ggerganov", "sgl_project", "PyTorch", "ollama"],
+    "agents": ["simonw", "poteto", "bcherny", "browser_use", "llama_index", "LangChain", "NousResearch", "claude_code", "DSPyOSS", "skyvernai"],
+    "models": ["ArtificialAnlys", "EpochAIResearch", "kaggle", "karpathy", "arena"],
+    "workflows": ["tibo_maker", "marclou"],
+    "semiconductors": ["ServeTheHome", "IanCutress", "SemiAnalysis_"]
+  },
+  "weekly": {
+    "iso_weekday": 7,
+    "max_items": 2,
+    "sources": ["producthunt", "polymarket", "zhihu", "bilibili"],
+    "twitter_accounts": {
+      "agents": ["crewAIInc", "pyautogen"],
+      "semiconductors": ["anshelsag"]
+    },
+    "reddit_subreddits": {
+      "models": ["singularity"],
+      "agents": ["codex", "ClaudeAI", "DSPy", "aider", "cursor"],
+      "semiconductors": ["nvidia", "AMD", "Semiconductors", "chipdesign", "VLSI"]
+    }
+  },
+  "practice_only": {
+    "twitter": ["nixcraft", "poteto", "tibo_maker", "marclou", "bcherny", "karpathy", "arena", "NousResearch", "claude_code", "LangChain", "DSPyOSS", "skyvernai", "ollama", "IanCutress", "SemiAnalysis_"],
+    "reddit": ["LocalLLaMA", "LocalLLM", "HPC", "ollama", "selfhosted", "homelab", "hermesagent", "ClaudeCode", "opencode", "mcp", "LangChain", "LlamaIndex", "crewai", "AutoGenAI", "CLine", "StableDiffusion", "comfyui", "hardware", "intel", "IntelArc", "FPGA", "computerarchitecture"]
   },
   "zhihu": [
     {"command": "hot", "channel": "hot", "allow_undated": true}
@@ -81,6 +112,6 @@
   "polymarket": {
     "tag_ids": [537, 103303],
     "series_ids": [10030],
-    "terms": ["openai", "anthropic", "claude", "gpt", "gemini", "deepseek", "agi", "best ai model", "ai agent", "autonomous agent", "codex", "claude code", "openclaw", "hermes", "nvidia", "amd", "intel", "tsmc", "asml", "semiconductor", "ai chip", "gpu", "hbm", "export controls", "taiwan semiconductor", "datacenter"]
+    "terms": ["openai", "anthropic", "claude", "gpt", "gemini", "deepseek", "agi", "best ai model", "ai agent", "autonomous agent", "codex", "claude code", "hermes", "nvidia", "amd", "intel", "tsmc", "asml", "semiconductor", "ai chip", "gpu", "hbm", "export controls", "taiwan semiconductor", "datacenter"]
   }
 }

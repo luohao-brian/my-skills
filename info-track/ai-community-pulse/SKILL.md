@@ -1,6 +1,6 @@
 ---
 name: ai-community-pulse
-description: 从固定社区频道和预测市场提炼模型评测、开发工具、本地推理与算力话题，生成中文日报。适用于追踪 AI 社区讨论、实际使用反馈和产品扩散信号。
+description: 汇总 Linux 系统管理、AI 推理部署、Agent 工程、业务工作流、模型评测和算力的实操案例，生成中文社区日报。适用于跟踪排障、性能实测、业务复盘和高质量技术讨论。
 metadata: {"openclaw":{"skillKey":"ai-community-pulse","emoji":"🌐","homepage":"https://github.com/luohao-brian/my-skills/tree/main/info-track/ai-community-pulse","requires":{"bins":["python3","opencli"]},"install":[{"id":"opencli","kind":"node","package":"@jackwener/opencli","bins":["opencli"],"label":"Install OpenCLI"}]}}
 ---
 
@@ -8,13 +8,13 @@ metadata: {"openclaw":{"skillKey":"ai-community-pulse","emoji":"🌐","homepage"
 
 ## 执行目标
 
-生成以具体社区话题为主体的中文日报。覆盖四类主题：模型与评测、Agent 与开发工具、AI 系统与本地推理、芯片与算力。只使用 [references/channels.json](references/channels.json) 中的固定频道；平台搜索只能作为人工补充，不能替代固定频道。
+优先回答读者今天能试什么、什么条件下会失败、如何验证。围绕 Linux 系统管理、AI 系统与本地推理、Agent 与开发工具、工作流与产品实践、模型与评测、芯片与算力编写中文日报。短命令、服务配置和复现条件明确的故障可以独立入选。发帖频率和互动数字不决定优先级。
 
-本 skill 补充社区讨论、真实使用、产品扩散、工程反馈和预测市场信号。排除官方公告、新闻媒体、GitHub、论文、Hugging Face 模型与数据集；这些内容由其他 info-track skill 负责。
+只使用 [references/channels.json](references/channels.json) 中本期启用的固定频道。排除 OpenClaw 及其相关项目、额度与套餐、促销、基础购买问答、纯展示、重复转述与无实践细节的泛谈。官方公告、新闻、仓库、论文和模型卡由其他追踪技能处理。保留社区针对这些发布的独立实测和具体使用反馈。
 
 ## 执行步骤
 
-1. 读取 [references/channels.json](references/channels.json)，确认本轮固定频道和启用状态。
+1. 读取 [references/channels.json](references/channels.json)，以采集器按北京时间解析的日程为准。每周日才加入低频来源，仍取最近 72 小时。跳过的来源不补采。
 2. 采集最近 72 小时的公开与登录态来源：
 
 ```bash
@@ -35,9 +35,8 @@ python3 {baseDir}/scripts/community_pulse.py collect \
   --output ./outputs/community-pulse.json
 ```
 
-3. 检查 JSON 中的 `sources`。`ok: false` 的登录态来源必须如实保留；不得用泛搜索结果伪装为固定频道数据。
-4. 从 `candidates` 中合并同一事件或话题的重复项。保留相互独立的社区链接；不要做跨平台互动量比较、复杂打分或趋势状态推断。分析来源覆盖或生成热力图时，必须按 [references/source-diagnostics.md](references/source-diagnostics.md) 区分采样量、主题覆盖与独立话题数。
-5. 按 [references/brief-format.md](references/brief-format.md) 生成报告：
+3. 检查 JSON 中的 `schedule`、`sources` 和部分失败的 `warning`。`ok: false` 的登录态来源必须如实保留；不得用泛搜索结果伪装为固定频道数据。
+4. 用 `render` 生成选题底稿。它保留原文用于核验。按 [references/brief-format.md](references/brief-format.md) 复核、合并同一事件并写成中文。先看故障、命令、对照数据和业务结果，信息不足时删去。每期最多 12 个话题，每节最多 3 个，每个频道最多 2 个。周日低频来源最多占 2 条，其他日期为零。不要按配额凑数。
 
 ```bash
 python3 {baseDir}/scripts/community_pulse.py render \
@@ -72,4 +71,4 @@ python3 {baseDir}/scripts/community_pulse.py run \
 
 ## 输出合同
 
-采集 JSON 必须符合 [references/output-schema.md](references/output-schema.md)。最终 Markdown 必须符合 [references/brief-format.md](references/brief-format.md)，包含四个固定主题章节和“采集状态”。没有候选的主题保留章节并写“本期无入选话题”。
+采集 JSON 必须符合 [references/output-schema.md](references/output-schema.md)。最终 Markdown 必须符合 [references/brief-format.md](references/brief-format.md)，包含六个固定主题章节和“采集状态”。分析覆盖时遵循 [references/source-diagnostics.md](references/source-diagnostics.md)。没有候选的主题保留章节并写“本期无入选话题”。

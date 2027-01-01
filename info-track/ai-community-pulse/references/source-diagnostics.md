@@ -4,9 +4,9 @@
 
 ## 分析顺序
 
-1. 先看 `sources.<source>.ok`、`error` 和 `warning`，区分采集失败与正常低产。
-2. 对单一来源计算 `selected / count`，判断当前固定入口的主题命中率；只在该来源内部解释，不跨平台比较。
-3. 使用 `topics` 检查四类主题覆盖，对照 `channels_configured` 与 `channels_with_candidates` 检查候选是否集中在少数频道。
+1. 先看 `sources.<source>.ok`、`error` 和 `warning`，区分采集失败与正常低产。`schedule.skipped_sources` 是本期按计划跳过的平台。比较不同日期时单列周日低频增量。
+2. 对单一来源分别检查主题与时间匹配率 `matched / count` 和内容筛选保留率 `selected / matched`，分母为零时不计算；只在该来源内部解释，不跨平台比较。
+3. 使用 `topics` 检查六类主题覆盖，对照 `channels_configured` 与 `channels_with_candidates` 检查候选是否集中在少数频道。
 4. 合并同一事件、同一产品或高度相似标题后，再统计独立话题数。多个教程、转述或推广围绕同一发布只算一个话题信号，但保留相互独立的原始链接。
 5. 连续多个采集窗口都为零或只产生同一事件的入口，才判定为需要调整的弱入口；单次窗口为零只写“本窗口无命中”。
 

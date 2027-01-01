@@ -18,23 +18,28 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
+from collections.abc import Iterable
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any
 from zoneinfo import ZoneInfo
-
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 CHANNELS_PATH = BASE_DIR / "references" / "channels.json"
 LOCAL_TZ = ZoneInfo("Asia/Shanghai")
-TOPIC_ORDER = ["models", "agents", "systems", "semiconductors"]
 TOPIC_HEADINGS = {
-    "models": "🧠 模型与评测",
-    "agents": "🤖 Agent 与开发工具",
+    "sysadmin": "🐧 Linux 与系统管理",
     "systems": "🖥️ AI 系统与本地推理",
+    "agents": "🤖 Agent 与开发工具",
+    "workflows": "🔧 工作流与产品实践",
+    "models": "🧠 模型与评测",
     "semiconductors": "🧱 芯片、半导体与算力",
 }
+TOPIC_ORDER = list(TOPIC_HEADINGS)
+DEFAULT_PER_TOPIC = 3
+DEFAULT_BRIEF_LIMIT = 12
 USER_AGENT = "ai-community-pulse/1.0 (+fixed-channel collector)"
 EXCLUDED_HOSTS = {"github.com", "www.github.com"}
 DEFAULT_MAX_SECONDS = 720
@@ -237,11 +242,156 @@ def keyword_matches(text: str, keywords: Iterable[str]) -> bool:
     return False
 
 
+# Exclude the subject even when it appears in an unrelated fixed feed or a URL.
+EXCLUDED_SUBJECT = re.compile(r"open[\s_.-]*claw|askclaw|clawdbot|moltbot", re.IGNORECASE)
+SHELL_EXAMPLE = re.compile(
+    r"(?:^|[\s$\x60])(?:find|grep|awk|sed|tar|du|df|ip|ss|ls|ps|tail|head|cut|stat|curl|chmod|chown|mount|sort|xargs|"
+    r"rsync|strace|lsof|dmesg|systemctl|journalctl|sysctl|tcpdump|ssh|sudo|apt|dnf)\s+(?:[-/.'\x22]|[\w:]+=|"
+    r"!!|status\b|show\b|edit\b|restart\b|list-\w+|[a-z]+\.service\b)|/(?:etc|proc|sys|var/log)/", re.IGNORECASE,
+)
+NOISE = re.compile(
+    r"\b(?:quota reset|limit resets?|reset (?:time|today|my quota|your quota|the quota)|usage (?:cap|limits?)|"
+    r"promotional credits?|promotional \w+ credits?|credits? expired|subscription (?:expired|plans?)|"
+    r"out of credits|free credits|promo code|coupon|giveaway|referral link|discount code|"
+    r"subscribe (?:now|to)|join (?:us|our|my|the waitlist)|sign up (?:now|for)|webinar|"
+    r"market size|market forecast|looking to connect|newsletter signup|promo credits|credit reset|in this course|which model should i|how to (?:sign up|subscribe|buy)|how do i (?:subscribe|sign up|buy)|"
+    r"should i (?:buy|swap|upgrade to|subscribe)|would you (?:buy|swap|pay for|subscribe to)|"
+    r"happy new year|is (?:it|pro|plus) worth it|which (?:plan|subscription)|beginner here)\b|"
+    r"(?:credits?|quota|limits?).{0,24}\breset\b|\breset.{0,20}(?:quota|credits?|limits?)\b|"
+    r"\b(?:used|hit|consumed|exhausted|ran out of)\b.{0,45}\b(?:quota|credits|subscription limit)\b|"
+    r"\b\d{1,3}% of (?:my |your |the )?.{0,26}\bquota\b|"
+    r"额度.{0,8}(?:重置|刷新|不够|用完)|重置.{0,6}额度|拼车|优惠码|邀请返利|免费领|订阅优惠|抽奖|求邀请码|"
+    r"^(?:what (?:do|can|should) i do with|what should i (?:buy|use)|would you use|would anyone use|which (?:gpu|laptop|subscription) should|anyone want to buy)\b|"
+    r"新年快乐|怎么开通|如何购买|套餐怎么选", re.IGNORECASE,
+)
+PRACTICE = re.compile(
+    r"\b(?:benchmarked|tested|measured|reproduced|compared|profiling|profiled|debugged|debugging|"
+    r"postmortem|post-mortem|root cause|workaround|regression|deadlock|oom|segfault|"
+    r"(?:server|kernel|process|driver|application|app|system|gpu) crash(?:es|ed)?|"
+    r"troubleshoot(?:ing)?|latency|throughput|p99|p95|cache hit|memory leak|failed|timeouts?|"
+    r"failover|rollback|test suite|eval harness|ablation|false positive|false negative|"
+    r"how (?:i|we) (?:built|implemented|shipped|fixed|optimized|deployed|evaluated)|"
+    r"step[- ]by[- ]step|before and after|i (?:ran|trained|migrated|automated|replaced|switched)|"
+    r"we (?:migrated|automated|replaced|switched)|cut costs?|cost breakdown|benchmarks? (?:on|of)|"
+    r"reproducible|experiments?|retrospective|what i learned|lessons? learned|from scratch|"
+    r"steps to reproduce|repro steps|test setup|error rate|health checks?|retries|"
+    r"checkpoints?|parallel .{1,24} nodes|scoped .{0,24}key|access controls?|retry policy|"
+    r"cache invalidation|failure modes?|worktrees|testing strategy|runbook|"
+    r"error handler|fallback|stuck at|disconnecting|infinite loop|"
+    r"latency bottleneck|memory bottleneck|training bottleneck|first byte|from source|pipeline stages?|cost per (?:request|task|token)|speedup|"
+    r"tensor parallel|parallelism|loss curve|accuracy|breakdown|latency distribution)\b|"
+    r"\b\d+(?:\.\d+)?\s*(?:x|×)\s*(?:faster|slower|rtx|rx|h\d+|a\d+|b\d+)|"
+    r"(?:\d+\.?\d*%|[$€]\d+(?:\.\d+)?)\s*(?:of|per|faster|slower|less|more|lower|higher)\b|"
+    r"\b(?:up|down|(?:reduced?|improved?|cut|lowered)(?: [a-z]+){0,4} by) \d+(?:\.\d+)?%|"
+    r"\b(?:pip install|docker run|apt install|case-sensitive|case-insensitive|command not found)\b|"
+    r"\bcosts? (?:[$€]|per\b)|\b(?:ranked?|ranks) #\d+.{0,60}\b(?:score|at|from)\b|"
+    r"\d+(?:[.,]\d+)?\s*(?:ms|[µμ]s|gbps|watt[s]?|[km]? (?:tokens?|requests?)|"
+    r"tok(?:ens?)?/s|t/s|rps|qps)\b|(?:--[a-z][a-z-]{3,})|"
+    r"\b(?:ran|runs?|fits?|uses?|saved|wrote|requires?|consumes?|reduced|cut|freed|to|from|less than)\b"
+    r".{0,30}?\b\d+(?:[.,]\d+)?\s*[kmgt]i?b\b|"
+    r"复现|故障|排查|排障|实测|调优|对照实验|压测|根因|复盘|回滚|吞吐|丢包|内存泄漏|死锁|"
+    r"迁移过程|配置示例|故障转移|节省了|踩坑|验收|延迟降低|成本对比", re.IGNORECASE,
+)
+TECHNICAL = re.compile(
+    r"\b(?:benchmarks?|evaluation|dataset|quantization|quantized|training|fine[- ]tuning|"
+    r"inference|vram|offload|attention|precision|scheduler|compilers?|architecture|"
+    r"benchmarked|time per output token|zero-copy|booting|uefi|bash script|"
+    r"bottleneck|drivers?|patch(?:es)?|kernel|firmware|filesystem|permission[s]?|backup|"
+    r"vulnerabilit(?:y|ies)|security fix|cve-\d+|protocol|sandbox|context window|"
+    r"tool calling|agent harness|batching|parallelism|scaling|cache|performance|"
+    r"routing|monitoring|configuration|compatibility|mitigation|optimization|"
+    r"analysis index|language models?|model weights?|hardware requirements|inference engine|api server|running locally|memory bandwidth|runtime|distillation|latency|replicas?|segmentation|vs\.?|versus)\b|"
+    r"测试集|评测|对比|性能|量化|推理速度|驱动|补丁|显存|内存占用|上下文|并发|监控|隔离|权限|调度|备份|兼容性|文件系统",
+    re.IGNORECASE,
+)
+
+
+# Prefer a concrete command, fault, or measured outcome over descriptions of a product.
+DETAIL = re.compile(
+    r"\b(?:root cause|regression|workaround|failover|deadlock|oom|segfault|rollback|"
+    r"postmortem|disconnecting|command not found|health checks?|error handler|stuck at|"
+    r"\d+x [abh]\d{2,3}|p99|p95|failed|debugged|reproduced|cost per task|error rate|failure modes?)\b|"
+    r"\d+\.?\d*\s*(?:%|ms\b|tok(?:ens?)?/s\b|t/s\b|requests?/s\b|x faster\b)|"
+    r"复现|根因|排查|复盘|压测|故障|死锁|内存泄漏|回滚|实测", re.IGNORECASE,
+)
+
+
+def content_text(value: str) -> str:
+    """Exclude short URL slugs from keyword and measurement detection."""
+    return re.sub(r"https?://\S+|(?<!\S)#(?!\d)\w+", " ", value, flags=re.IGNORECASE).strip()
+
+
+def scheduled_registry(config: dict[str, Any], end: datetime) -> dict[str, Any]:
+    """Activate weekly feeds only on the configured Shanghai calendar day."""
+    registry = deepcopy(config)
+    weekly = registry.get("weekly", {})
+    active = end.astimezone(LOCAL_TZ).isoweekday() == weekly.get("iso_weekday")
+    registry["_weekly_active"] = active
+    registry["_skipped"] = [] if active else weekly.get("sources", [])
+    for key in ("twitter_accounts", "reddit_subreddits"):
+        daily = registry[key]
+        seen = {channel.casefold() for channels in daily.values() for channel in channels}
+        for topic, channels in weekly.get(key, {}).items():
+            for channel in channels:
+                if channel.casefold() in seen:
+                    raise ValueError(f"weekly channel also configured elsewhere: {key}/{channel}")
+                seen.add(channel.casefold())
+            if active:
+                daily.setdefault(topic, []).extend(channels)
+    return registry
+
+
+def screen_candidates(items: Iterable[dict[str, Any]], registry: dict[str, Any]) -> list[dict[str, Any]]:
+    """Use evidence cues for triage. The editor still checks the underlying claim."""
+    weekly = registry.get("weekly", {})
+    weekly_channels = {
+        (source, name.casefold())
+        for source, key in (("twitter", "twitter_accounts"), ("reddit", "reddit_subreddits"))
+        for group in weekly.get(key, {}).values() for name in group
+    }
+    practice_only = {
+        (source, name.casefold())
+        for source, group in registry.get("practice_only", {}).items() for name in group
+    }
+    kept = []
+    for row in items:
+        source = row["source"]
+        key = (source, row["channel"].casefold())
+        occasional = source in weekly.get("sources", []) or key in weekly_channels
+        if occasional and not registry.get("_weekly_active"):
+            continue
+        text = f"{row['title']} {row['summary']}"
+        if EXCLUDED_SUBJECT.search(f"{text} {row['channel']} {urllib.parse.unquote(row['url'])}"):
+            continue
+        text = content_text(text)
+        if NOISE.search(text) or re.match(r"^RT\s+@", text, re.IGNORECASE):
+            continue
+        if row["kind"] == "prediction_market":
+            if row["metrics"].get("probability") is None:
+                continue
+            signal = "market"
+        elif SHELL_EXAMPLE.search(text) or PRACTICE.search(text):
+            signal = "practice"
+        elif not occasional and key not in practice_only and TECHNICAL.search(text):
+            signal = "technical"
+        else:
+            continue
+        kept.append({**row, "signal": signal, "cadence": "weekly" if occasional else "daily"})
+    return kept
+
+
 def classify(text: str, registry: dict[str, Any], preferred: str | None = None) -> str | None:
+    if EXCLUDED_SUBJECT.search(text):
+        return None
+    text = content_text(text)
     topics = registry["topics"]
     matches: list[tuple[int, str]] = []
     for topic in TOPIC_ORDER:
+        if topic not in topics:
+            continue
         count = sum(1 for word in topics[topic]["keywords"] if keyword_matches(text, [word]))
+        if topic == "sysadmin" and SHELL_EXAMPLE.search(text):
+            count += 1
         if count:
             matches.append((count, topic))
     if not matches:
@@ -292,6 +442,8 @@ def opencli(
     args: list[str], timeout: int = OPENCLI_TIMEOUT_SECONDS, deadline: float | None = None,
 ) -> list[dict[str, Any]]:
     command = ["opencli", *args, "-f", "json"]
+    if args[0] in {"twitter", "reddit", "linux-do", "bilibili", "zhihu"}:
+        command.extend(["--window", "background", "--site-session", "ephemeral", "--keep-tab", "false"])
     with OPENCLI_SEMAPHORE:
         result = subprocess.run(
             command,
@@ -301,7 +453,7 @@ def opencli(
             check=False,
         )
     if result.returncode not in (0, 66):
-        message = clean_text(result.stderr or result.stdout or f"exit {result.returncode}", 260)
+        message = clean_text(result.stdout or result.stderr or f"exit {result.returncode}", 260)
         raise RuntimeError(message)
     if result.returncode == 66 or not result.stdout.strip():
         return []
@@ -601,6 +753,7 @@ def json_list(value: Any) -> list[Any]:
 
 def collect_polymarket(
     registry: dict[str, Any], deadline: float | None = None,
+    *, start: datetime | None = None, end: datetime | None = None,
 ) -> tuple[list[dict[str, Any]], int]:
     config = registry["polymarket"]
     urls = ["https://gamma-api.polymarket.com/events?active=true&closed=false&limit=200&order=volume24hr&ascending=false"]
@@ -654,7 +807,7 @@ def collect_polymarket(
                 "liquidity": selected_market.get("liquidity") or event.get("liquidity"),
             },
         )
-        if item:
+        if item and date_allowed(item["date"], start, end):
             output.append(item)
     return output, len(events)
 
@@ -662,9 +815,18 @@ def collect_polymarket(
 def row_to_generic_candidate(
     row: dict[str, Any], registry: dict[str, Any], source: str, channel: str, preferred: str | None = None,
 ) -> dict[str, Any] | None:
-    title = row.get("title") or row.get("name") or row.get("text") or row.get("content")
-    summary = row.get("summary") or row.get("description") or row.get("text") or row.get("content") or title
-    topic = classify(f"{title or ''} {summary or ''}", registry, preferred)
+    if source == "twitter" and row.get("is_retweet"):
+        return None
+    title = row.get("title") or row.get("text") or row.get("content") or row.get("name")
+    summary = row.get("summary") or row.get("description") or row.get("selftext") or row.get("text") or row.get("content") or title
+    query = f"{title or ''} {summary or ''}"
+    topic = classify(query, registry, preferred)
+    # Measurements on a dedicated channel may omit the project name.
+    if (
+        topic is None and preferred in registry["topics"]
+        and not EXCLUDED_SUBJECT.search(query) and PRACTICE.search(content_text(query))
+    ):
+        topic = preferred
     if topic is None:
         return None
     url = row.get("url") or row.get("link") or row.get("permalink")
@@ -696,6 +858,7 @@ def collect_browser_sources(
     warnings: dict[str, str] = {}
 
     tasks: list[tuple[str, str, str | None, bool, list[str]]] = []
+    skipped = registry.get("_skipped", [])
     for source, config_key in (("twitter", "twitter_accounts"), ("reddit", "reddit_subreddits")):
         preferences: dict[str, set[str]] = defaultdict(set)
         for preferred, channels in registry[config_key].items():
@@ -711,6 +874,8 @@ def collect_browser_sources(
             tasks.append((source, channel, preferred, False, args))
 
     for source, config_key in (("zhihu", "zhihu"), ("linux-do", "linux_do"), ("bilibili", "bilibili")):
+        if source in skipped:
+            continue
         for spec in registry[config_key]:
             tasks.append(
                 (
@@ -727,13 +892,15 @@ def collect_browser_sources(
     ) -> tuple[str, str, str | None, bool, list[dict[str, Any]] | None, str | None]:
         source, channel, preferred, allow_undated, command = task
         try:
-            timeout = 20 if source == "bilibili" else OPENCLI_TIMEOUT_SECONDS
+            timeout = {"bilibili": 20, "reddit": 18}.get(source, OPENCLI_TIMEOUT_SECONDS)
             rows = opencli(command, timeout=timeout, deadline=deadline)
             return source, channel, preferred, allow_undated, rows, None
+        except subprocess.TimeoutExpired as exc:
+            return source, channel, preferred, allow_undated, None, f"timeout ({exc.timeout:.0f}s)"
         except Exception as exc:
             return source, channel, preferred, allow_undated, None, describe_error(exc)
 
-    workers = min(OPENCLI_WORKERS, len(tasks))
+    workers = max(1, min(OPENCLI_WORKERS, len(tasks)))
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         futures = {
             pool.submit(fetch_channel, task): index
@@ -769,6 +936,8 @@ def collect_browser_sources(
                 selected_by_source[source] += 1
 
     for source in ("twitter", "reddit", "zhihu", "linux-do", "bilibili"):
+        if source in skipped:
+            continue
         channel_errors = errors_by_source[source]
         if successes_by_source[source]:
             counts[source] = (raw_by_source[source], selected_by_source[source])
@@ -832,8 +1001,9 @@ def add_source_diagnostics(
 
 
 def collect_document(args: argparse.Namespace) -> dict[str, Any]:
-    registry = load_json(args.channels)
     end = datetime.now(timezone.utc)
+    registry = scheduled_registry(load_json(args.channels), end)
+    skipped = registry["_skipped"]
     start = end - timedelta(hours=args.hours)
     deadline = time.monotonic() + args.max_seconds
     statuses: dict[str, Any] = {}
@@ -846,8 +1016,9 @@ def collect_document(args: argparse.Namespace) -> dict[str, Any]:
         "lobsters": lambda: collect_opencli_public(registry, "lobsters", start, end, deadline),
         "lesswrong": lambda: collect_lesswrong(registry, start, end, deadline),
         "producthunt": lambda: collect_opencli_public(registry, "producthunt", start, end, deadline),
-        "polymarket": lambda: collect_polymarket(registry, deadline),
+        "polymarket": lambda: collect_polymarket(registry, deadline, start=start, end=end),
     }
+    collectors = {k: v for k, v in collectors.items() if k not in skipped}
     log_progress(
         f"collecting {len(collectors)} public sources in parallel "
         f"(deadline={args.max_seconds}s)"
@@ -860,7 +1031,7 @@ def collect_document(args: argparse.Namespace) -> dict[str, Any]:
             try:
                 rows, raw = future.result()
                 public_results[source] = (rows, raw)
-                log_progress(f"source={source} ok raw={raw} selected={len(rows)}")
+                log_progress(f"source={source} ok raw={raw} matched={len(rows)}")
             except Exception as exc:
                 public_results[source] = exc
                 message = clean_text(describe_error(exc), 360)
@@ -877,6 +1048,7 @@ def collect_document(args: argparse.Namespace) -> dict[str, Any]:
             add_source_status(statuses, source, True, raw, len(rows))
 
     browser_sources = ["twitter", "reddit", "zhihu", "linux-do", "bilibili"]
+    browser_sources = [source for source in browser_sources if source not in skipped]
     if args.skip_browser:
         for source in browser_sources:
             add_source_status(statuses, source, False, 0, 0, "browser-backed collection disabled by --skip-browser")
@@ -897,7 +1069,7 @@ def collect_document(args: argparse.Namespace) -> dict[str, Any]:
                 raw, selected = counts.get(source, (0, 0))
                 candidates.extend(rows)
                 add_source_status(statuses, source, True, raw, selected, warning=warnings.get(source))
-                log_progress(f"source={source} ok raw={raw} selected={selected}")
+                log_progress(f"source={source} ok raw={raw} matched={selected}")
         except Exception as exc:
             message = clean_text(describe_error(exc), 360)
             for source in browser_sources:
@@ -905,30 +1077,74 @@ def collect_document(args: argparse.Namespace) -> dict[str, Any]:
                     add_source_status(statuses, source, False, 0, 0, message)
             log_progress(f"browser collection failed error={message}")
 
-    deduplicated = deduplicate(candidates)
+    shortlisted = screen_candidates(candidates, registry)
+    screened = Counter(row["source"] for row in shortlisted)
+    for name, status in statuses.items():
+        status["matched"] = status["selected"]
+        status["selected"] = screened[name]
+    deduplicated = deduplicate(shortlisted)
     add_source_diagnostics(statuses, deduplicated, registry)
     log_progress(f"collection complete candidates={len(deduplicated)}")
     return {
         "window": {"start": start.isoformat(), "end": end.isoformat(), "hours": args.hours},
         "sources": statuses,
         "candidates": deduplicated,
+        "schedule": {
+            "weekly_active": registry["_weekly_active"], "skipped_sources": skipped,
+            "weekly_limit": registry.get("weekly", {}).get("max_items", 2),
+        },
     }
 
 
-def select_diverse(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
-    by_source: dict[str, deque[dict[str, Any]]] = defaultdict(deque)
-    for item in items:
-        by_source[item["source"]].append(item)
-    result: list[dict[str, Any]] = []
-    source_order = deque(sorted(by_source, key=lambda key: (key == "polymarket", key)))
-    while source_order and len(result) < limit:
-        source = source_order.popleft()
-        queue = by_source[source]
-        if queue:
-            result.append(queue.popleft())
-        if queue:
-            source_order.append(source)
-    return result
+def evidence_order(item: dict[str, Any]) -> tuple[bool, str]:
+    text = content_text(f"{item['title']} {item.get('summary', '')}")
+    return bool(SHELL_EXAMPLE.search(text) or DETAIL.search(text)), item.get("date") or ""
+
+
+def select_brief(data: dict[str, Any], limit_per_topic: int = DEFAULT_PER_TOPIC) -> list[dict[str, Any]]:
+    """Prefer evidence, rotate topics and channels, then allow a small weekly supplement."""
+    schedule = data.get("schedule", {})
+    remaining_weekly = schedule.get("weekly_limit", 2)
+    chosen: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    counts: Counter[str] = Counter()
+    channels: Counter[tuple[str, str]] = Counter()
+    pools: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for item in data.get("candidates", []):
+        if item.get("cadence") == "weekly" and not schedule.get("weekly_active"):
+            continue
+        text = f"{item['title']} {item.get('summary', '')} {item['url']} {item['channel']}"
+        if EXCLUDED_SUBJECT.search(urllib.parse.unquote(text)) or NOISE.search(content_text(text)):
+            continue
+        pools[(item.get("signal", "technical"), item["topic"])].append(item)
+    for signal in ("practice", "technical", "market"):
+        queues: dict[str, deque[dict[str, Any]]] = {}
+        for topic in TOPIC_ORDER:
+            by_channel: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+            for item in sorted(pools[(signal, topic)], key=evidence_order, reverse=True):
+                by_channel[(item["source"], item["channel"])].append(item)
+            queues[topic] = deque(
+                bucket[i] for i in range(max(map(len, by_channel.values()), default=0))
+                for bucket in by_channel.values() if i < len(bucket)
+            )
+        for _ in range(limit_per_topic):
+            for topic, queue in queues.items():
+                while queue and counts[topic] < limit_per_topic:
+                    item = queue.popleft()
+                    channel = (item["source"], item["channel"])
+                    weekly = item.get("cadence") == "weekly"
+                    title = re.sub(r"\W+", "", content_text(item["title"]).casefold())[:100]
+                    if channels[channel] >= 2 or (weekly and remaining_weekly <= 0) or (title and title in seen):
+                        continue
+                    seen.add(title)
+                    chosen.append(item)
+                    counts[topic] += 1
+                    channels[channel] += 1
+                    remaining_weekly -= int(weekly)
+                    if len(chosen) == DEFAULT_BRIEF_LIMIT:
+                        return chosen
+                    break
+    return chosen
 
 
 def render_markdown(data: dict[str, Any], limit_per_topic: int) -> str:
@@ -940,12 +1156,12 @@ def render_markdown(data: dict[str, Any], limit_per_topic: int) -> str:
         f"统计窗口：{start:%Y-%m-%d %H:%M} ～ {end:%Y-%m-%d %H:%M}（Asia/Shanghai）",
     ]
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
-    for item in data.get("candidates", []):
-        grouped[item.get("topic")].append(item)
+    for item in select_brief(data, limit_per_topic):
+        grouped[item["topic"]].append(item)
 
     for topic in TOPIC_ORDER:
         lines += ["", f"## {TOPIC_HEADINGS[topic]}", ""]
-        selected = select_diverse(grouped.get(topic, []), limit_per_topic)
+        selected = grouped.get(topic, [])
         if not selected:
             lines.append("本期无入选话题。")
             continue
@@ -955,13 +1171,19 @@ def render_markdown(data: dict[str, Any], limit_per_topic: int) -> str:
             label = f"{item['source']} · {item['channel']}"
             lines += [f"### {title}", "", f"摘要：{summary}", "", "社区来源：", "", f"- [{label}]({item['url']})", ""]
 
-    successful = [name for name, row in data.get("sources", {}).items() if row.get("ok")]
+    successful = [name for name, row in data.get("sources", {}).items() if row.get("ok") and not row.get("warning")]
+    partial = [(name, row["warning"]) for name, row in data.get("sources", {}).items() if row.get("warning")]
     failed = [(name, row.get("error") or "unknown error") for name, row in data.get("sources", {}).items() if not row.get("ok")]
     lines += ["## 采集状态", "", f"- 成功：{', '.join(successful) if successful else '无'}"]
+    if partial:
+        lines.append("- 部分频道失败：" + "；".join(f"{name}（{clean_text(warning, 180)}）" for name, warning in partial))
     if failed:
         lines.append("- 未采集：" + "；".join(f"{name}（{clean_text(error, 160)}）" for name, error in failed))
     else:
         lines.append("- 未采集：无")
+    skipped = data.get("schedule", {}).get("skipped_sources", [])
+    if skipped:
+        lines.append("- 按周采集，本期跳过：" + ", ".join(skipped))
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -1044,14 +1266,14 @@ def build_parser() -> argparse.ArgumentParser:
     render = subparsers.add_parser("render", help="Render collected JSON into Markdown.")
     render.add_argument("--input", type=Path, required=True)
     render.add_argument("--output", type=Path, help="Markdown output path; stdout when omitted.")
-    render.add_argument("--limit-per-topic", type=int, default=12)
+    render.add_argument("--limit-per-topic", type=int, default=DEFAULT_PER_TOPIC)
     render.set_defaults(func=cmd_render)
 
     run = subparsers.add_parser("run", help="Collect and render in one command.")
     add_collection_args(run)
     run.add_argument("--json-output", type=Path, required=True)
     run.add_argument("--report-output", type=Path, required=True)
-    run.add_argument("--limit-per-topic", type=int, default=12)
+    run.add_argument("--limit-per-topic", type=int, default=DEFAULT_PER_TOPIC)
     run.set_defaults(func=cmd_run)
     return parser
 

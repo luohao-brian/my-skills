@@ -1,4 +1,4 @@
 interface:
   display_name: "AI Community Pulse"
-  short_description: "Collect fixed-channel AI community and ecosystem hot topics"
-  default_prompt: "Use $ai-community-pulse to collect recent AI model, agent, local inference, and semiconductor topics from fixed community channels and render a Chinese Markdown brief."
+  short_description: "Linux 运维、AI 工程与产品实践社区日报"
+  default_prompt: "使用 $ai-community-pulse 从本期固定来源生成中文社区日报，优先筛选 Linux 运维、推理部署、Agent 工程、产品工作流和评测实测，注明复现条件与原帖。"
