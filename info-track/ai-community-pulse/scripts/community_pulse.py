@@ -46,6 +46,12 @@ DEFAULT_MAX_SECONDS = 720
 HTTP_TIMEOUT_SECONDS = 6
 OPENCLI_TIMEOUT_SECONDS = 12
 OPENCLI_WORKERS = 1
+BROWSER_BASE_URLS = {
+    "twitter": "https://x.com",
+    "reddit": "https://www.reddit.com",
+    "zhihu": "https://www.zhihu.com",
+    "bilibili": "https://www.bilibili.com",
+}
 OPENCLI_SEMAPHORE = threading.BoundedSemaphore(1)
 LOCAL_NO_PROXY = ("localhost", "127.0.0.1", "::1")
 
@@ -442,7 +448,7 @@ def opencli(
     args: list[str], timeout: int = OPENCLI_TIMEOUT_SECONDS, deadline: float | None = None,
 ) -> list[dict[str, Any]]:
     command = ["opencli", *args, "-f", "json"]
-    if args[0] in {"twitter", "reddit", "linux-do", "bilibili", "zhihu"}:
+    if args[0] in BROWSER_BASE_URLS:
         command.extend(["--window", "background", "--site-session", "ephemeral", "--keep-tab", "false"])
     with OPENCLI_SEMAPHORE:
         result = subprocess.run(
@@ -831,8 +837,7 @@ def row_to_generic_candidate(
         return None
     url = row.get("url") or row.get("link") or row.get("permalink")
     if isinstance(url, str) and url.startswith("/"):
-        bases = {"reddit": "https://www.reddit.com", "twitter": "https://x.com", "bilibili": "https://www.bilibili.com", "zhihu": "https://www.zhihu.com", "linux-do": "https://linux.do"}
-        url = bases.get(source, "") + url
+        url = BROWSER_BASE_URLS.get(source, "") + url
     return candidate(
         title=title, url=url, summary=summary,
         date=(
@@ -873,10 +878,10 @@ def collect_browser_sources(
             )
             tasks.append((source, channel, preferred, False, args))
 
-    for source, config_key in (("zhihu", "zhihu"), ("linux-do", "linux_do"), ("bilibili", "bilibili")):
+    for source in ("zhihu", "bilibili"):
         if source in skipped:
             continue
-        for spec in registry[config_key]:
+        for spec in registry[source]:
             tasks.append(
                 (
                     source,
@@ -935,7 +940,7 @@ def collect_browser_sources(
                 collected[source].append(item)
                 selected_by_source[source] += 1
 
-    for source in ("twitter", "reddit", "zhihu", "linux-do", "bilibili"):
+    for source in BROWSER_BASE_URLS:
         if source in skipped:
             continue
         channel_errors = errors_by_source[source]
@@ -968,7 +973,6 @@ def configured_channel_count(registry: dict[str, Any], source: str) -> int:
         "lesswrong": "lesswrong",
         "producthunt": "producthunt",
         "zhihu": "zhihu",
-        "linux-do": "linux_do",
         "bilibili": "bilibili",
     }
     if source in direct_keys:
@@ -1047,8 +1051,7 @@ def collect_document(args: argparse.Namespace) -> dict[str, Any]:
             candidates.extend(rows)
             add_source_status(statuses, source, True, raw, len(rows))
 
-    browser_sources = ["twitter", "reddit", "zhihu", "linux-do", "bilibili"]
-    browser_sources = [source for source in browser_sources if source not in skipped]
+    browser_sources = [source for source in BROWSER_BASE_URLS if source not in skipped]
     if args.skip_browser:
         for source in browser_sources:
             add_source_status(statuses, source, False, 0, 0, "browser-backed collection disabled by --skip-browser")

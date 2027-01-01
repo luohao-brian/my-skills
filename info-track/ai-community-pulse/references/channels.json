@@ -98,13 +98,6 @@
   "zhihu": [
     {"command": "hot", "channel": "hot", "allow_undated": true}
   ],
-  "linux_do": [
-    {"command": "feed", "channel": "latest", "args": ["--view", "latest"]},
-    {"command": "feed", "channel": "hot", "args": ["--view", "hot"]},
-    {"command": "feed", "channel": "tag:Agent", "args": ["--view", "latest", "--tag", "1836-tag"], "topic": "agents"},
-    {"command": "feed", "channel": "tag:MCP", "args": ["--view", "latest", "--tag", "mcp"], "topic": "agents"},
-    {"command": "feed", "channel": "tag:Ollama", "args": ["--view", "latest", "--tag", "ollama"], "topic": "systems"}
-  ],
   "bilibili": [
     {"command": "hot", "channel": "hot", "allow_undated": true},
     {"command": "ranking", "channel": "ranking", "allow_undated": true}

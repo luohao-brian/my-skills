@@ -37,7 +37,7 @@ class CommunityPulseTests(unittest.TestCase):
                 request = opener.open.call_args.args[0]
                 self.assertEqual(request.get_header("Accept-encoding"), "gzip")
 
-    def test_linux_do_local_date_is_parsed_in_shanghai_timezone(self) -> None:
+    def test_local_date_is_parsed_in_shanghai_timezone(self) -> None:
         parsed = MODULE.parse_date("8/16/2026, 9:34:53 PM")
         self.assertEqual(parsed.astimezone(timezone.utc).isoformat(), "2026-08-16T13:34:53+00:00")
 
@@ -47,18 +47,19 @@ class CommunityPulseTests(unittest.TestCase):
         self.assertFalse(MODULE.date_allowed(None, start, end))
         self.assertTrue(MODULE.date_allowed(None, start, end, allow_undated=True))
 
-    def test_linux_do_created_field_reaches_candidate_date(self) -> None:
+    def test_created_field_reaches_candidate_date(self) -> None:
         item = MODULE.row_to_generic_candidate(
             {
                 "title": "Local LLM inference engine update",
                 "created": "8/16/2026, 9:34:53 PM",
-                "url": "https://linux.do/t/topic/1",
+                "url": "/r/LocalLLM/comments/abc123/topic/",
             },
             self.registry,
-            "linux-do",
-            "latest",
+            "reddit",
+            "LocalLLM",
         )
         self.assertEqual(item["date"], "2026-08-16T13:34:53+00:00")
+        self.assertEqual(item["url"], "https://www.reddit.com/r/LocalLLM/comments/abc123/topic/")
 
     def test_content_score_beats_channel_preference(self) -> None:
         topic = MODULE.classify(
@@ -175,9 +176,10 @@ class CommunityPulseTests(unittest.TestCase):
         mon, _ = commands("2027-01-03T16:00:00+00:00")
         self.assertEqual(sat, mon)
         self.assertTrue(reg["_weekly_active"])
-        self.assertFalse(any("codex" in cmd or cmd[0] in {"zhihu", "bilibili"} for cmd in sat))
+        self.assertEqual({cmd[0] for cmd in sat}, {"twitter", "reddit"})
+        self.assertEqual({cmd[0] for cmd in sun}, {"twitter", "reddit", "zhihu", "bilibili"})
+        self.assertFalse(any("codex" in cmd for cmd in sat))
         self.assertEqual(sum("codex" in cmd for cmd in sun), 1)
-        self.assertIn("bilibili", {cmd[0] for cmd in sun})
         self.assertTrue(any("n8n" in cmd for cmd in sat))
 
     def test_sunday_budget_is_shared_and_other_days_skip_entire_platforms(self) -> None:
@@ -320,9 +322,9 @@ class CommunityPulseTests(unittest.TestCase):
             channels=MODULE.CHANNELS_PATH, hours=72, max_seconds=60, skip_browser=False,
         )
         browser_result = (
-            {"twitter": [], "reddit": [], "zhihu": [], "bilibili": []},
-            {source: (1, 0) for source in ("twitter", "reddit", "zhihu", "bilibili")},
-            {"linux-do": "AUTH_REQUIRED"},
+            {"twitter": [], "zhihu": [], "bilibili": []},
+            {source: (1, 0) for source in ("twitter", "zhihu", "bilibili")},
+            {"reddit": "AUTH_REQUIRED"},
             {},
         )
         public_collectors = (
@@ -345,15 +347,19 @@ class CommunityPulseTests(unittest.TestCase):
             document = MODULE.collect_document(args)
         browser.assert_called_once()
         self.assertTrue(document["sources"]["twitter"]["ok"])
-        self.assertTrue(document["sources"]["reddit"]["ok"])
-        self.assertFalse(document["sources"]["linux-do"]["ok"])
-        self.assertEqual(document["sources"]["linux-do"]["error"], "AUTH_REQUIRED")
+        self.assertFalse(document["sources"]["reddit"]["ok"])
+        self.assertEqual(document["sources"]["reddit"]["error"], "AUTH_REQUIRED")
+        expected = {
+            "twitter", "reddit", "zhihu", "bilibili", "hackernews", "bluesky",
+            "v2ex", "lobsters", "lesswrong", "producthunt", "polymarket",
+        }
+        self.assertEqual(set(document["sources"]), expected - set(document["schedule"]["skipped_sources"]))
 
     def test_shared_browser_commands_do_not_overlap(self) -> None:
         registry = dict(self.registry)
         registry["twitter_accounts"] = {"models": ["karpathy"]}
         registry["reddit_subreddits"] = {"models": ["LocalLLaMA"]}
-        for key in ("zhihu", "linux_do", "bilibili"):
+        for key in ("zhihu", "bilibili"):
             registry[key] = registry[key][:1]
         lock = threading.Lock()
         active = 0
