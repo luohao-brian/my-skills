@@ -1,4 +1,4 @@
 interface:
   display_name: "AI Community Pulse"
-  short_description: "Linux 运维、AI 工程与产品实践社区日报"
-  default_prompt: "使用 $ai-community-pulse 从本期固定来源生成中文社区日报，优先筛选 Linux 运维、推理部署、Agent 工程、产品工作流和评测实测，注明复现条件与原帖。"
+  short_description: "AI 社区热点、跨平台讨论与技术实践日报"
+  default_prompt: "使用 $ai-community-pulse 生成中文社区日报，提炼本期主线，按事件综合模型、Agent、本地推理与芯片算力的社区证据，补充 Linux 运维和产品实践，附独立原帖链接。"

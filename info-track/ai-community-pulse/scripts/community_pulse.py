@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Collect fixed-channel AI community topics and render a compact brief."""
+"""Collect fixed-channel AI community topics and render a source preview."""
 
 from __future__ import annotations
 
@@ -30,16 +30,15 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 CHANNELS_PATH = BASE_DIR / "references" / "channels.json"
 LOCAL_TZ = ZoneInfo("Asia/Shanghai")
 TOPIC_HEADINGS = {
-    "sysadmin": "🐧 Linux 与系统管理",
-    "systems": "🖥️ AI 系统与本地推理",
-    "agents": "🤖 Agent 与开发工具",
-    "workflows": "🔧 工作流与产品实践",
     "models": "🧠 模型与评测",
+    "agents": "🤖 Agent 与开发工具",
+    "systems": "🖥️ AI 系统与本地推理",
     "semiconductors": "🧱 芯片、半导体与算力",
+    "sysadmin": "🐧 Linux 与系统管理",
+    "workflows": "🔧 工作流与产品实践",
 }
 TOPIC_ORDER = list(TOPIC_HEADINGS)
-DEFAULT_PER_TOPIC = 3
-DEFAULT_BRIEF_LIMIT = 12
+DEFAULT_PER_TOPIC = 12  # Source preview only. Editors merge across the full candidate set.
 USER_AGENT = "ai-community-pulse/1.0 (+fixed-channel collector)"
 EXCLUDED_HOSTS = {"github.com", "www.github.com"}
 DEFAULT_MAX_SECONDS = 720
@@ -256,18 +255,18 @@ SHELL_EXAMPLE = re.compile(
     r"!!|status\b|show\b|edit\b|restart\b|list-\w+|[a-z]+\.service\b)|/(?:etc|proc|sys|var/log)/", re.IGNORECASE,
 )
 NOISE = re.compile(
-    r"\b(?:quota reset|limit resets?|reset (?:time|today|my quota|your quota|the quota)|usage (?:cap|limits?)|"
-    r"promotional credits?|promotional \w+ credits?|credits? expired|subscription (?:expired|plans?)|"
+    r"\b(?:quota reset|limit resets?|reset (?:my quota|your quota|the quota)|"
+    r"promotional credits?|promotional \w+ credits?|credits? expired|subscription (?:expired|plans?)|(?:doubled|double) (?:the |my )?quota|"
     r"out of credits|free credits|promo code|coupon|giveaway|referral link|discount code|"
-    r"subscribe (?:now|to)|join (?:us|our|my|the waitlist)|sign up (?:now|for)|webinar|"
-    r"market size|market forecast|looking to connect|newsletter signup|promo credits|credit reset|in this course|which model should i|how to (?:sign up|subscribe|buy)|how do i (?:subscribe|sign up|buy)|"
+    r"subscribe (?:now|to our)|join (?:our newsletter|the waitlist)|sign up now|"
+    r"market size forecast|looking to connect|newsletter signup|promo credits|credit reset|how to (?:sign up|subscribe|buy)|how do i (?:subscribe|sign up|buy)|"
     r"should i (?:buy|swap|upgrade to|subscribe)|would you (?:buy|swap|pay for|subscribe to)|"
-    r"happy new year|is (?:it|pro|plus) worth it|which (?:plan|subscription)|beginner here)\b|"
+    r"happy new year|is (?:it|pro|plus) worth it|which (?:plan|subscription) should)\b|"
     r"(?:credits?|quota|limits?).{0,24}\breset\b|\breset.{0,20}(?:quota|credits?|limits?)\b|"
     r"\b(?:used|hit|consumed|exhausted|ran out of)\b.{0,45}\b(?:quota|credits|subscription limit)\b|"
     r"\b\d{1,3}% of (?:my |your |the )?.{0,26}\bquota\b|"
     r"额度.{0,8}(?:重置|刷新|不够|用完)|重置.{0,6}额度|拼车|优惠码|邀请返利|免费领|订阅优惠|抽奖|求邀请码|"
-    r"^(?:what (?:do|can|should) i do with|what should i (?:buy|use)|would you use|would anyone use|which (?:gpu|laptop|subscription) should|anyone want to buy)\b|"
+    r"^(?:what should i buy|which (?:gpu|laptop|subscription) should|anyone want to buy)\b|"
     r"新年快乐|怎么开通|如何购买|套餐怎么选", re.IGNORECASE,
 )
 PRACTICE = re.compile(
@@ -348,16 +347,12 @@ def scheduled_registry(config: dict[str, Any], end: datetime) -> dict[str, Any]:
 
 
 def screen_candidates(items: Iterable[dict[str, Any]], registry: dict[str, Any]) -> list[dict[str, Any]]:
-    """Use evidence cues for triage. The editor still checks the underlying claim."""
+    """Remove explicit noise and mark evidence cues without losing community reports."""
     weekly = registry.get("weekly", {})
     weekly_channels = {
         (source, name.casefold())
         for source, key in (("twitter", "twitter_accounts"), ("reddit", "reddit_subreddits"))
         for group in weekly.get(key, {}).values() for name in group
-    }
-    practice_only = {
-        (source, name.casefold())
-        for source, group in registry.get("practice_only", {}).items() for name in group
     }
     kept = []
     for row in items:
@@ -378,10 +373,10 @@ def screen_candidates(items: Iterable[dict[str, Any]], registry: dict[str, Any])
             signal = "market"
         elif SHELL_EXAMPLE.search(text) or PRACTICE.search(text):
             signal = "practice"
-        elif not occasional and key not in practice_only and TECHNICAL.search(text):
+        elif TECHNICAL.search(text):
             signal = "technical"
         else:
-            continue
+            signal = "discussion"
         kept.append({**row, "signal": signal, "cadence": "weekly" if occasional else "daily"})
     return kept
 
@@ -1099,55 +1094,45 @@ def collect_document(args: argparse.Namespace) -> dict[str, Any]:
     }
 
 
-def evidence_order(item: dict[str, Any]) -> tuple[bool, str]:
-    text = content_text(f"{item['title']} {item.get('summary', '')}")
-    return bool(SHELL_EXAMPLE.search(text) or DETAIL.search(text)), item.get("date") or ""
+def select_diverse(items: list[dict[str, Any]], limit: int) -> list[dict[str, Any]]:
+    by_source: dict[str, deque[dict[str, Any]]] = defaultdict(deque)
+    for item in items:
+        by_source[item["source"]].append(item)
+    result: list[dict[str, Any]] = []
+    source_order = deque(sorted(by_source, key=lambda key: (key == "polymarket", key)))
+    while source_order and len(result) < limit:
+        source = source_order.popleft()
+        queue = by_source[source]
+        if queue:
+            result.append(queue.popleft())
+        if queue:
+            source_order.append(source)
+    return result
 
 
 def select_brief(data: dict[str, Any], limit_per_topic: int = DEFAULT_PER_TOPIC) -> list[dict[str, Any]]:
-    """Prefer evidence, rotate topics and channels, then allow a small weekly supplement."""
+    """Preview sources by topic. Preserve corroborating links, even for identical headlines."""
     schedule = data.get("schedule", {})
-    remaining_weekly = schedule.get("weekly_limit", 2)
-    chosen: list[dict[str, Any]] = []
-    seen: set[str] = set()
-    counts: Counter[str] = Counter()
-    channels: Counter[tuple[str, str]] = Counter()
-    pools: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-    for item in data.get("candidates", []):
-        if item.get("cadence") == "weekly" and not schedule.get("weekly_active"):
-            continue
-        text = f"{item['title']} {item.get('summary', '')} {item['url']} {item['channel']}"
+    grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    weekly: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for item in deduplicate(data.get("candidates", [])):
+        text = f"{item['title']} {item.get('summary', '')} {item['channel']} {item['url']}"
         if EXCLUDED_SUBJECT.search(urllib.parse.unquote(text)) or NOISE.search(content_text(text)):
             continue
-        pools[(item.get("signal", "technical"), item["topic"])].append(item)
-    for signal in ("practice", "technical", "market"):
-        queues: dict[str, deque[dict[str, Any]]] = {}
-        for topic in TOPIC_ORDER:
-            by_channel: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
-            for item in sorted(pools[(signal, topic)], key=evidence_order, reverse=True):
-                by_channel[(item["source"], item["channel"])].append(item)
-            queues[topic] = deque(
-                bucket[i] for i in range(max(map(len, by_channel.values()), default=0))
-                for bucket in by_channel.values() if i < len(bucket)
-            )
-        for _ in range(limit_per_topic):
-            for topic, queue in queues.items():
-                while queue and counts[topic] < limit_per_topic:
-                    item = queue.popleft()
-                    channel = (item["source"], item["channel"])
-                    weekly = item.get("cadence") == "weekly"
-                    title = re.sub(r"\W+", "", content_text(item["title"]).casefold())[:100]
-                    if channels[channel] >= 2 or (weekly and remaining_weekly <= 0) or (title and title in seen):
-                        continue
-                    seen.add(title)
-                    chosen.append(item)
-                    counts[topic] += 1
-                    channels[channel] += 1
-                    remaining_weekly -= int(weekly)
-                    if len(chosen) == DEFAULT_BRIEF_LIMIT:
-                        return chosen
-                    break
-    return chosen
+        if item.get("cadence") == "weekly":
+            if schedule.get("weekly_active"):
+                weekly[item["topic"]].append(item)
+        else:
+            grouped[item["topic"]].append(item)
+
+    selected = []
+    remaining = schedule.get("weekly_limit", 2)
+    for topic in TOPIC_ORDER:
+        selected.extend(select_diverse(grouped[topic], limit_per_topic))
+        supplement = select_diverse(weekly[topic], remaining)
+        selected.extend(supplement)
+        remaining -= len(supplement)
+    return selected
 
 
 def render_markdown(data: dict[str, Any], limit_per_topic: int) -> str:
@@ -1163,8 +1148,10 @@ def render_markdown(data: dict[str, Any], limit_per_topic: int) -> str:
         grouped[item["topic"]].append(item)
 
     for topic in TOPIC_ORDER:
-        lines += ["", f"## {TOPIC_HEADINGS[topic]}", ""]
         selected = grouped.get(topic, [])
+        if not selected and topic in {"sysadmin", "workflows"}:
+            continue
+        lines += ["", f"## {TOPIC_HEADINGS[topic]}", ""]
         if not selected:
             lines.append("本期无入选话题。")
             continue

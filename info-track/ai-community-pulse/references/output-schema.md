@@ -34,7 +34,7 @@
   "source": "平台标识",
   "channel": "固定频道、账号、subreddit、节点或 Feed 名称",
   "topic": "sysadmin | systems | agents | workflows | models | semiconductors",
-  "signal": "practice | technical | market",
+  "signal": "practice | technical | discussion | market",
   "cadence": "daily | weekly",
   "kind": "community | product | prediction_market",
   "metrics": {}
@@ -45,9 +45,9 @@
 
 - `sources` 必须记录所有尝试的平台；失败不能静默丢弃。
 - `count` 是原始读取条数，`matched` 是话题和时间或快照匹配数，`selected` 是再经过内容筛选的去重前候选数。原生转发在匹配前跳过。
-- `signal` 区分实践线索、技术细节和市场定价。线索只用于安排阅读顺序，不能代替事实核验。
+- `signal` 标记实践、技术、社区讨论或市场定价。缺少实操用词的相关帖子保留为 `discussion`，供跨来源核对。
 - `cadence` 区分日常和低频入口。`weekly.iso_weekday` 使用北京时间的 ISO 星期，7 表示周日。低频频道在采集前并入当期固定名单，其他日期不请求。整个平台跳过会记入 `schedule.skipped_sources`，部分频道失败记入 `sources.<source>.warning`。
-- `practice_only` 内的专题账号或社区以及周日低频频道须有实践线索才能入选。预测市场只作为周日补充。
+- 周日低频来源只作补充，编辑时保留有增量证据的主题。全量候选供核验，`render` 按专题预览，预览范围不限制成稿。
 - `channels_configured` 是去重后的固定入口数；`deduplicated` 是按原始 URL 去重后的候选数；`topics` 是这些去重候选的主题分布；`channels_with_candidates` 是实际产生候选的固定频道数。
 - `date: null` 表示平台榜单未提供可用发布时间。
 - `prediction_market` 的 `metrics` 可包含 `probability`、`volume24hr`，但概率不得转述为事实。

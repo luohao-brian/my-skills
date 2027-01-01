@@ -147,14 +147,15 @@ class CommunityPulseTests(unittest.TestCase):
 
     def test_fixed_channels_have_one_cadence_and_exclude_retired_sources(self) -> None:
         self.assertEqual(set(MODULE.TOPIC_ORDER), set(self.registry["topics"]))
-        for source, key in (("twitter", "twitter_accounts"), ("reddit", "reddit_subreddits")):
+        for key in ("twitter_accounts", "reddit_subreddits"):
             daily = {name.lower() for group in self.registry[key].values() for name in group}
             weekly = {name.lower() for group in self.registry["weekly"][key].values() for name in group}
             self.assertTrue(daily.isdisjoint(weekly))
-            self.assertTrue({name.lower() for name in self.registry["practice_only"][source]} <= daily)
             self.assertFalse({"openclaw", "askclaw", "openclawusecases", "ai_agents", "lmarena_ai"} & (daily | weekly))
         self.assertNotIn("openclaw", str(self.registry).lower())
         self.assertIn("codex", self.registry["weekly"]["reddit_subreddits"]["agents"])
+        daily_reddit = {name for group in self.registry["reddit_subreddits"].values() for name in group}
+        self.assertTrue({"ClaudeAI", "singularity", "AMD", "Semiconductors"} <= daily_reddit)
         self.assertTrue({"tecmint", "sysxplore"} <= set(self.registry["twitter_accounts"]["sysadmin"]))
 
     def test_sunday_additions_follow_shanghai_date_without_mutating_the_base(self) -> None:
@@ -191,7 +192,7 @@ class CommunityPulseTests(unittest.TestCase):
                     url=f"https://example.org/{i}", source=site, channel=name, topic=topic,
                 )
                 for i, (site, name, topic) in enumerate([
-                    ("reddit", "codex", "agents"), ("reddit", "AMD", "semiconductors"),
+                    ("reddit", "codex", "agents"), ("reddit", "chipdesign", "semiconductors"),
                     ("twitter", "crewAIInc", "workflows"), ("zhihu", "hot", "systems"),
                     ("reddit", "Vllm", "systems"),
                 ])
@@ -234,15 +235,15 @@ class CommunityPulseTests(unittest.TestCase):
             "vLLM latency for Moltbot", "Quota reset today, benchmarked Claude Code",
             "I hit 80% of my Codex quota", "Claude Code 额度重置后实测", "Linux benchmark giveaway",
             "Would you swap my Linux PC for an 8GB gaming machine? Deadlock",
-            "AI agents market size forecast at 30% of spending", "Linux benchmark: join our newsletter", "A short link https://t.co/AB9GB", "Linux is fun!",
-            "Agent remote, 100% offline",
+            "AI agents market size forecast at 30% of spending", "Linux benchmark: join our newsletter", "A short link https://t.co/AB9GB",
+            "Claude Code just doubled the quota",
         ):
             with self.subTest(text=text):
                 self.assertFalse(screen(text))
         self.assertFalse(screen("Linux kernel patch", url="https://example.org/open%63law/post"))
         self.assertFalse(screen("Linux kernel patch", is_retweet=True))
         self.assertTrue(screen("Linux kernel patch"))
-        self.assertFalse(screen("Linux kernel patch", channel="nixcraft"))
+        self.assertTrue(screen("Linux kernel patch", channel="nixcraft"))
         self.assertTrue(screen("Linux cache hit regression", channel="nixcraft"))
 
     def test_market_supplement_needs_recent_date_and_known_probability(self) -> None:
@@ -271,7 +272,50 @@ class CommunityPulseTests(unittest.TestCase):
             {**rows, "selftext": rows["selftext"] + " OpenClaw"}, self.registry, "reddit", "Vllm", "systems",
         ))
 
-    def test_brief_caps_repetition_and_preserves_failure_reporting(self) -> None:
+    def test_community_evidence_survives_without_practice_keywords(self) -> None:
+        registry = MODULE.scheduled_registry(self.registry, datetime.fromisoformat("2027-01-01T06:30:00+08:00"))
+        items = []
+        for source, channel, title in (
+            ("hackernews", "top", "Claude silently made unrequested changes to a project"),
+            ("reddit", "ClaudeAI", "Claude sends the titles of conversations to a third party"),
+            ("reddit", "hardware", "AMD reportedly testing three RDNA configurations"),
+            ("twitter", "LangChain", "Around half of our Claude Code spend never made it into a PR"),
+        ):
+            item = MODULE.row_to_generic_candidate(
+                {"title": title, "url": f"https://example.org/{channel}"}, registry, source, channel,
+            )
+            self.assertIsNotNone(item)
+            items.append(item)
+        kept = MODULE.screen_candidates(items, registry)
+        self.assertEqual([r["url"] for r in kept], [r["url"] for r in items])
+        self.assertIn("discussion", {r["signal"] for r in kept})
+
+    def test_supplements_do_not_displace_core_or_discard_matching_headlines(self) -> None:
+        core = ["models", "agents", "systems", "semiconductors"]
+        self.assertEqual(MODULE.TOPIC_ORDER[:4], core)
+        doc = {
+            "window": {"start": "2027-01-01T00:00:00Z", "end": "2027-01-04T00:00:00Z"},
+            "sources": {},
+            "candidates": [
+                {"title": f"Model comparison {i}", "source": "twitter", "channel": "bench",
+                 "topic": "models", "url": f"https://example.org/{i}"} for i in range(13)
+            ],
+        }
+        other = {**doc["candidates"][0], "source": "reddit", "channel": "ml", "url": "https://example.org/other"}
+        doc["candidates"].append(other)
+        base = MODULE.select_brief(doc)
+        self.assertEqual(len(base), 12)
+        self.assertIn(other, base)
+        self.assertIn(doc["candidates"][0], base)
+        self.assertNotIn("Linux 与系统管理", MODULE.render_markdown(doc, 12))
+        doc["candidates"].extend(
+            {**other, "topic": topic, "url": f"https://example.org/{topic}"}
+            for topic in ("sysadmin", "workflows")
+        )
+        self.assertEqual(MODULE.select_brief(doc)[:12], base)
+        self.assertEqual(len(MODULE.select_brief(doc)), 14)
+
+    def test_preview_is_per_topic_and_preserves_failure_reporting(self) -> None:
         candidates = [
             {
                 "topic": topic, "signal": "practice", "source": "reddit", "channel": f"{topic}-{i % 2}",
@@ -285,8 +329,8 @@ class CommunityPulseTests(unittest.TestCase):
             "candidates": [*candidates, {**candidates[0], "url": "https://example.org/copy"}],
         }
         picked = MODULE.select_brief(doc)
-        self.assertEqual(len(picked), 12)
-        self.assertEqual(len({item["title"] for item in picked}), len(picked))
+        self.assertEqual(len(picked), len(candidates) + 1)
+        self.assertEqual(len({item["url"] for item in picked}), len(picked))
         self.assertEqual(set(MODULE.TOPIC_ORDER), {item["topic"] for item in picked})
         md = MODULE.render_markdown(doc, 1)
         self.assertIn("channel timeout", md)
@@ -294,7 +338,7 @@ class CommunityPulseTests(unittest.TestCase):
         self.assertEqual(md.count("### "), len(MODULE.TOPIC_ORDER))
         self.assertIn("Linux 与系统管理", md)
         doc["candidates"] = [{**row, "channel": "shared"} for row in candidates]
-        self.assertEqual(len(MODULE.select_brief(doc)), 2)
+        self.assertEqual(len(MODULE.select_brief(doc)), len(candidates))
 
     def test_explicit_proxy_is_process_scoped_and_enables_node_fetch(self) -> None:
         with (

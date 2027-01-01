@@ -64,10 +64,10 @@
   "reddit_subreddits": {
     "systems": ["Vllm", "Qwen_AI", "unsloth", "LocalLLaMA", "LocalLLM", "HPC", "ollama"],
     "sysadmin": ["selfhosted", "homelab"],
-    "agents": ["hermesagent", "ClaudeCode", "opencode", "mcp", "LangChain", "LlamaIndex", "crewai", "AutoGenAI", "CLine"],
-    "models": ["MachineLearning", "huggingface", "allenai", "StableDiffusion", "comfyui"],
+    "agents": ["hermesagent", "ClaudeCode", "ClaudeAI", "opencode", "mcp", "LangChain", "LlamaIndex", "crewai", "AutoGenAI", "CLine"],
+    "models": ["MachineLearning", "singularity", "huggingface", "allenai", "StableDiffusion", "comfyui"],
     "workflows": ["n8n", "microsaas"],
-    "semiconductors": ["hardware", "intel", "IntelArc", "FPGA", "computerarchitecture"]
+    "semiconductors": ["hardware", "AMD", "intel", "IntelArc", "Semiconductors", "FPGA", "computerarchitecture"]
   },
   "twitter_accounts": {
     "sysadmin": ["tecmint", "sysxplore", "phoronix", "UnixToolTip", "nixcraft"],
@@ -86,14 +86,9 @@
       "semiconductors": ["anshelsag"]
     },
     "reddit_subreddits": {
-      "models": ["singularity"],
-      "agents": ["codex", "ClaudeAI", "DSPy", "aider", "cursor"],
-      "semiconductors": ["nvidia", "AMD", "Semiconductors", "chipdesign", "VLSI"]
+      "agents": ["codex", "DSPy", "aider", "cursor"],
+      "semiconductors": ["nvidia", "chipdesign", "VLSI"]
     }
-  },
-  "practice_only": {
-    "twitter": ["nixcraft", "poteto", "tibo_maker", "marclou", "bcherny", "karpathy", "arena", "NousResearch", "claude_code", "LangChain", "DSPyOSS", "skyvernai", "ollama", "IanCutress", "SemiAnalysis_"],
-    "reddit": ["LocalLLaMA", "LocalLLM", "HPC", "ollama", "selfhosted", "homelab", "hermesagent", "ClaudeCode", "opencode", "mcp", "LangChain", "LlamaIndex", "crewai", "AutoGenAI", "CLine", "StableDiffusion", "comfyui", "hardware", "intel", "IntelArc", "FPGA", "computerarchitecture"]
   },
   "zhihu": [
     {"command": "hot", "channel": "hot", "allow_undated": true}

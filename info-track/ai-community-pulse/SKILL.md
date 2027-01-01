@@ -1,6 +1,6 @@
 ---
 name: ai-community-pulse
-description: 汇总 Linux 系统管理、AI 推理部署、Agent 工程、业务工作流、模型评测和算力的实操案例，生成中文社区日报。适用于跟踪排障、性能实测、业务复盘和高质量技术讨论。
+description: 从固定社区频道提炼模型评测、Agent 与开发工具、本地推理和芯片算力热点，汇总多方证据，补充 Linux 运维与产品实践，生成中文日报。
 metadata: {"openclaw":{"skillKey":"ai-community-pulse","emoji":"🌐","homepage":"https://github.com/luohao-brian/my-skills/tree/main/info-track/ai-community-pulse","requires":{"bins":["python3","opencli"]},"install":[{"id":"opencli","kind":"node","package":"@jackwener/opencli","bins":["opencli"],"label":"Install OpenCLI"}]}}
 ---
 
@@ -8,9 +8,9 @@ metadata: {"openclaw":{"skillKey":"ai-community-pulse","emoji":"🌐","homepage"
 
 ## 执行目标
 
-优先回答读者今天能试什么、什么条件下会失败、如何验证。围绕 Linux 系统管理、AI 系统与本地推理、Agent 与开发工具、工作流与产品实践、模型与评测、芯片与算力编写中文日报。短命令、服务配置和复现条件明确的故障可以独立入选。发帖频率和互动数字不决定优先级。
+生成以具体社区话题为主体的中文日报。沿用模型与评测、Agent 与开发工具、AI 系统与本地推理、芯片与算力四个主题，综合不同社区的反馈、实测、争议及实际使用成本。Linux 系统管理、工作流与产品实践作为增量，优先选择能补充故障现象、操作条件、成本或业务结果的材料。
 
-只使用 [references/channels.json](references/channels.json) 中本期启用的固定频道。排除 OpenClaw 及其相关项目、额度与套餐、促销、基础购买问答、纯展示、重复转述与无实践细节的泛谈。官方公告、新闻、仓库、论文和模型卡由其他追踪技能处理。保留社区针对这些发布的独立实测和具体使用反馈。
+只使用 [references/channels.json](references/channels.json) 中本期启用的固定频道。保留对新发布的第三方评测、社区举证、使用体验和工程反馈。官方公告、新闻原文、代码仓库、论文和模型卡由其他追踪技能处理。排除 OpenClaw 及相关项目、纯额度或套餐讨论、促销与无信息量的转述。
 
 ## 执行步骤
 
@@ -36,7 +36,8 @@ python3 {baseDir}/scripts/community_pulse.py collect \
 ```
 
 3. 检查 JSON 中的 `schedule`、`sources` 和部分失败的 `warning`。`ok: false` 的登录态来源必须如实保留；不得用泛搜索结果伪装为固定频道数据。
-4. 用 `render` 生成选题底稿。它保留原文用于核验。按 [references/brief-format.md](references/brief-format.md) 复核、合并同一事件并写成中文。先看故障、命令、对照数据和业务结果，信息不足时删去。每期最多 12 个话题，每节最多 3 个，每个频道最多 2 个。周日低频来源最多占 2 条，其他日期为零。不要按配额凑数。
+4. 阅读完整的 `candidates`，按事件或同一技术问题归并来源。先整理四个原有主题，再补充运维和产品实践。保留有增量信息的独立链接，区分实测、项目方口径、用户报告、争议和待核验信息。`signal` 只提示阅读线索，讨论与标题也能补充证据。
+5. 按 [references/brief-format.md](references/brief-format.md) 用中文撰写本期主线和专题正文。分析覆盖时遵循 [references/source-diagnostics.md](references/source-diagnostics.md)。下列 `render` 命令可预览各节的原帖，默认每节 12 条。预览范围不限制最终话题或来源数量，成稿前须回查完整 JSON。
 
 ```bash
 python3 {baseDir}/scripts/community_pulse.py render \
@@ -44,7 +45,7 @@ python3 {baseDir}/scripts/community_pulse.py render \
   --output ./outputs/community-pulse.md
 ```
 
-也可以一步完成：
+也可一次完成采集和预览。
 
 ```bash
 python3 {baseDir}/scripts/community_pulse.py run \
@@ -71,4 +72,4 @@ python3 {baseDir}/scripts/community_pulse.py run \
 
 ## 输出合同
 
-采集 JSON 必须符合 [references/output-schema.md](references/output-schema.md)。最终 Markdown 必须符合 [references/brief-format.md](references/brief-format.md)，包含六个固定主题章节和“采集状态”。分析覆盖时遵循 [references/source-diagnostics.md](references/source-diagnostics.md)。没有候选的主题保留章节并写“本期无入选话题”。
+采集 JSON 必须符合 [references/output-schema.md](references/output-schema.md)。最终 Markdown 依次包含统计窗口、本期主线、四个固定主题、有材料的增量专题及采集状态。每个话题下列出实际使用的社区来源。飞书正文必须是综合后的中文成稿。
